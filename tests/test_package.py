@@ -35,19 +35,30 @@ class PackageTest(unittest.TestCase):
     def test_plugin_only(self):
         package.build(self.out)
         names = self.entries()
-        plugin = "koreader/plugins/aloudsync.koplugin/"
-        for f in ("main.lua", "_meta.lua", "aloudplayer.sh", "aloudsync_text.lua",
-                  "aloudsync_clock.lua", "aloudsync_l10n.lua"):
+        plugin = "koreader/plugins/coreader.koplugin/"
+        for f in ("main.lua", "_meta.lua", "coreader_player.sh", "coreader_text.lua",
+                  "coreader_clock.lua", "coreader_l10n.lua", "coreader_ui.lua", "coreader_panels.lua",
+                  "icons/play.svg", "icons/exit.svg"):
             self.assertIn(plugin + f, names)
-        self.assertEqual(names[plugin + "aloudplayer.sh"], 0o755)
-        self.assertFalse(any(n.startswith("aloud/") for n in names))
+        self.assertEqual(names[plugin + "coreader_player.sh"], 0o755)
+        self.assertFalse(any(n.startswith("co-reader/") for n in names))
+
+    def test_library_tile(self):
+        package.build(self.out)
+        self.assertEqual(self.entries()["documents/Co-Reader.sh"], 0o755)
+        with zipfile.ZipFile(self.out) as z:
+            lines = z.read("documents/Co-Reader.sh").decode().split("\n")
+        self.assertEqual(lines[0], "#!/bin/sh")
+        self.assertTrue(lines[3].startswith("# Icon: data:image/png;base64,iVBORw0KGgo"))
+        self.assertFalse(any("@ICON@" in line or "\r" in line for line in lines))
 
     def test_full_install(self):
-        package.build(self.out, ffmpeg=self.ffmpeg, book_data=[self.data])
+        package.build(self.out, ffmpeg=self.ffmpeg, book_data=[self.data], gain=self.ffmpeg)
+        self.assertEqual(self.entries()["co-reader/bin/pcmgain-armhf"], 0o755)
         names = self.entries()
-        self.assertEqual(names["aloud/bin/ffmpeg-armhf"], 0o755)
+        self.assertEqual(names["co-reader/bin/ffmpeg-armhf"], 0o755)
         for ext in ("words.txt", "words.bin", "report.txt"):
-            self.assertIn("koreader/settings/aloudsync/My Book." + ext, names)
+            self.assertIn("koreader/settings/coreader/My Book." + ext, names)
 
     def test_book_data_needs_both_word_files(self):
         os.remove(os.path.join(self.data, "My Book.words.bin"))

@@ -8,3 +8,4 @@ out/
 *.report.txt
 .DS_Store
 dist/
+gain/pcmgain-host

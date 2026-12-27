@@ -1,28 +1,37 @@
 PREFIX ?= $(HOME)/.local
-APP = dist/Aloud Sync.app
+CFLAGS = -O2 -Wall -Wextra
+ARMCC = arm-linux-gnueabihf-gcc
+ARMFLAGS = -static -march=armv7-a -mfpu=vfpv3-d16
 
-.PHONY: test install app dist
-test:
+.PHONY: test install dist clean
+
+test: gain/pcmgain-host
 	luajit tests/lua/run.lua
 	luajit tests/lua/smoke.lua
 	sh tests/test_player.sh
+	sh tests/test_split.sh
 	python3 -m unittest discover -s tests
 
-# the aloudsync-build command, linked into $(PREFIX)/bin
+# the coreader-build command, linked into $(PREFIX)/bin
 install:
 	mkdir -p "$(PREFIX)/bin"
-	ln -sf "$(CURDIR)/bin/aloudsync-build" "$(PREFIX)/bin/aloudsync-build"
+	ln -sf "$(CURDIR)/bin/coreader-build" "$(PREFIX)/bin/coreader-build"
 
-# the Mac app: drop a book and its audiobook on it
-app:
-	rm -rf "$(APP)"
+gain/pcmgain-host: gain/pcmgain.c
+	$(CC) $(CFLAGS) -o $@ $< -lm
+
+dist/pcmgain-armhf: gain/pcmgain.c
 	mkdir -p dist
-	osacompile -o "$(APP)" mac/AloudSync.applescript
-	cp tools/build_sync.py "$(APP)/Contents/Resources/"
-	codesign --force --sign - "$(APP)"
+	$(ARMCC) $(CFLAGS) $(ARMFLAGS) -o $@ $< -lm
+	arm-linux-gnueabihf-strip $@
 
-# the two release files: the plugin to unzip on the Kindle, and the Mac app
-dist: app
-	rm -f dist/aloudsync-kindle.zip dist/Aloud-Sync-mac.zip
-	python3 tools/package.py dist/aloudsync-kindle.zip
-	cd dist && ditto -c -k --norsrc --noextattr --keepParent "Aloud Sync.app" Aloud-Sync-mac.zip
+dist/ffmpeg-armhf:
+	mkdir -p dist
+	sh tools/build-ffmpeg.sh $@ dist/ffmpeg-n6.1.1-source.tar.xz
+
+# everything for the Kindle in one zip, and FFmpeg's source to go with it
+dist: dist/pcmgain-armhf dist/ffmpeg-armhf
+	python3 tools/package.py dist/co-reader-kindle.zip --gain dist/pcmgain-armhf --ffmpeg dist/ffmpeg-armhf
+
+clean:
+	rm -rf dist gain/pcmgain-host

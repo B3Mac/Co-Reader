@@ -2,7 +2,7 @@
 --   luajit tests/lua/run.lua
 -- (or `make test`). Uses no KOReader code.
 
-package.path = "plugin/aloudsync.koplugin/?.lua;" .. package.path
+package.path = "plugin/coreader.koplugin/?.lua;" .. package.path
 
 local failures, count = 0, 0
 
@@ -30,7 +30,7 @@ local function u32(ms)
 end
 
 -------------------------------------------------------------------- text
-local text = require("aloudsync_text")
+local text = require("coreader_text")
 
 eq("norm drops case and punctuation", text.norm("\"Don't!\""), "dont")
 eq("norm keeps digits", text.norm("Chapter 12."), "chapter12")
@@ -81,7 +81,7 @@ eq("findNear missing", text.findNear(book, "qqq", 5), nil)
 eq("clock format", text.clock(3725.9), "1:02:05")
 
 -------------------------------------------------------------------- clock
-local clock = require("aloudsync_clock")
+local clock = require("coreader_clock")
 
 local s, sp = clock.parseStart("125.50 0.8\n")
 near("start seconds", s, 125.5)
@@ -100,7 +100,7 @@ near("position before buffer fills", clock.position(100, 0.8, 0.5, 1.15), 100)
 near("position without progress", clock.position(100, 0.8, nil, 1.15), 100)
 
 -------------------------------------------------------------------- l10n
-local l10n = require("aloudsync_l10n")
+local l10n = require("coreader_l10n")
 local tr_bg = l10n.translator("bg_BG", function(x) return x end)
 local tr_en = l10n.translator("en", function(x) return "<" .. x .. ">" end)
 eq("bg translation", tr_bg("Stop"), "Спри")
@@ -110,7 +110,7 @@ eq("unknown string in bg falls back", tr_bg("no such string"), "no such string")
 -- every string main.lua and _meta.lua pass to _() has a Bulgarian translation
 local missing = {}
 for _i, file in ipairs({ "main.lua", "_meta.lua" }) do
-    local f = assert(io.open("plugin/aloudsync.koplugin/" .. file))
+    local f = assert(io.open("plugin/coreader.koplugin/" .. file))
     local src = f:read("*a")
     f:close()
     for msg in src:gmatch("_%(\"(.-)\"%)") do
@@ -125,7 +125,7 @@ check("every UI string has bg", #missing == 0, table.concat(missing, " | "))
 -- and the table holds no string the UI no longer uses
 local used = {}
 for _i, file in ipairs({ "main.lua", "_meta.lua" }) do
-    local f = assert(io.open("plugin/aloudsync.koplugin/" .. file))
+    local f = assert(io.open("plugin/coreader.koplugin/" .. file))
     used[#used + 1] = f:read("*a")
     f:close()
 end

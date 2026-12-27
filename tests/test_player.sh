@@ -1,8 +1,8 @@
 #!/bin/sh
-# Tests for aloudplayer.sh that run off the Kindle (no lipc, no GStreamer).
+# Tests for coreader_player.sh that run off the Kindle (no lipc, no GStreamer).
 # Run from the repository root: sh tests/test_player.sh
 set -u
-PLAYER="$(pwd)/plugin/aloudsync.koplugin/aloudplayer.sh"
+PLAYER="$(pwd)/plugin/coreader.koplugin/coreader_player.sh"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 fails=0; count=0
@@ -15,7 +15,8 @@ check() {
     fi
 }
 
-run() { BASE="$TMP/state" AUDIO_ROOT="$TMP/books" sh "$PLAYER" "$@"; }
+SH=${TEST_SH:-sh}
+run() { BASE="$TMP/state" AUDIO_ROOT="$TMP/books" $SH "$PLAYER" "$@"; }
 
 sh -n "$PLAYER"; check "syntax" "$?" 0
 
@@ -65,7 +66,9 @@ check "listener writes Bluetooth events" "$(cat "$TMP/state/bt")" "BTavrcpComman
 lrun listen
 check "second listen keeps the listener" "$(cat "$TMP/state/listen.pid")" "$lpid"
 lrun unlisten; sleep 0.2
-check "unlisten stops it" "$(kill -0 "${lpid:-x}" 2>/dev/null && echo up || echo down)" down
+# in a container nothing may collect the ended process: a zombie is down too
+case "$(ps -o stat= -p "${lpid:-0}" 2>/dev/null)" in ''|Z*) lstate=down ;; *) lstate=up ;; esac
+check "unlisten stops it" "$lstate" down
 
 # Headphones: the Kindle drops them after a few idle minutes and does not
 # bring them back; the player asks for them again by the addresses the Kindle
@@ -75,6 +78,7 @@ check "unlisten stops it" "$(kill -0 "${lpid:-x}" 2>/dev/null && echo up || echo
 cat > "$TMP/bin/lipc-get-prop" <<EOS
 #!/bin/sh
 [ "\$2" = BTstate ] && cat "$TMP/btstate"
+[ "\$2" = speakerVolume ] && cat "$TMP/vol"
 EOS
 cat > "$TMP/bin/lipc-set-prop" <<EOS
 #!/bin/sh
@@ -93,6 +97,45 @@ echo 1 > "$TMP/btstate"
 check "headphones dropped" "$(hrun headphones)" "not connected"
 echo 2 > "$TMP/btstate"
 
+# Volume. The stand-in for the Kindle's own behaves as it does: set in steps,
+# read in percent, capped at 80. The slider must never write to it.
+cat > "$TMP/bin/lipc-set-prop" <<EOS
+#!/bin/sh
+echo "\$*" >> "$TMP/lipc.log"
+[ "\$3" = BTenable ] && [ "\$(cat "$TMP/btstate")" = 0 ] && echo 1 > "$TMP/btstate"
+[ "\$3" = Connect ] && [ "\$4" = "AA:BB:CC:6A:37:11" ] && echo 2 > "$TMP/btstate"
+if [ "\$2" = speakerVolume ]; then
+    v=\$3; [ -f "$TMP/volbad" ] && [ "\$v" != 1 ] && v=8
+    [ "\$v" -gt 8 ] && v=8
+    [ -f "$TMP/vollag" ] && { (sleep 0.25; echo \$((v * 10)) > "$TMP/vol") & exit 0; }
+    echo \$((v * 10)) > "$TMP/vol"
+fi
+exit 0
+EOS
+vrun() { PATH="$TMP/bin:$PATH" VOL_KEEP="$TMP/kept" EQ_KEEP="$TMP/kepteq" run "$@"; }
+vols() { sed -n 's/.*speakerVolume //p' "$TMP/lipc.log" | tr '\n' ' '; }
+echo 10 > "$TMP/vol"; : > "$TMP/lipc.log"
+check "first volume" "$(vrun volume)" 50
+check "volume set" "$(vrun volume 35) $(cat "$TMP/state/volume") $(cat "$TMP/kept")" "35 35 35"
+check "volume to silent" "$(vrun volume 0) $(vrun volume)" "0 0"
+check "volume to the top" "$(vrun volume 100)" 100
+check "volume past the top" "$(vrun volume 250)" 100
+for bad in 1000 abc -5 5x "1 2"; do
+    vrun volume "$bad" 2>/dev/null; check "volume '$bad' refused" "$? $(cat "$TMP/state/volume")" "2 100"
+done
+vrun volume 40 >/dev/null; rm "$TMP/state/volume"
+check "volume kept over a restart" "$(vrun volume)" 40
+echo 900 > "$TMP/kept"; check "a broken kept volume is not used" "$(vrun volume)" 50
+check "equalizer starts flat" "$(vrun eq)" "0 0 0 0 0 0"
+check "equalizer set" "$(vrun eq "4 3 0 -1 -3 -12") / $(cat "$TMP/state/eq")" "4 3 0 -1 -3 -12 / 4 3 0 -1 -3 -12"
+for bad in "1 2 3" "13 0 0 0 0 0" "0 0 0 0 0 0 0" "a b c d e f" "* 0 0 0 0 0" "01 0 0 0 0 0"; do
+    vrun eq "$bad" 2>/dev/null; check "equalizer '$bad' refused" "$? $(cat "$TMP/state/eq")" "2 4 3 0 -1 -3 -12"
+done
+echo "1 1 1 1 1 1" > "$TMP/state/eq"; echo 45 > "$TMP/state/volume"; vrun keep; rm "$TMP/state/eq" "$TMP/state/volume"
+check "volume and equalizer kept" "$(vrun volume) $(vrun eq)" "45 1 1 1 1 1 1"
+vrun eq "0 0 0 0 0 0" >/dev/null
+check "the slider never touches the Kindle's volume" "$(vols)" ""
+
 # The play path with real ffmpeg and a stand-in for gst-launch that reads the
 # FIFO at the rate a 44.1 kHz stereo sink would.
 FF=$(command -v ffmpeg)
@@ -101,7 +144,7 @@ if [ -n "$FF" ]; then
     cat > "$GST" <<'EOS'
 #!/bin/sh
 while :; do
-    n=$(dd bs=17640 count=1 2>/dev/null | wc -c)
+    n=$(dd bs=17640 count=1 iflag=fullblock 2>/dev/null | wc -c)
     [ "$n" -gt 0 ] || exit 0
     sleep 0.1
 done
@@ -109,9 +152,11 @@ EOS
     chmod 755 "$GST"
     "$FF" -v error -y -f lavfi -i "anullsrc=r=44100:cl=stereo" -t 30 -c:a aac "$TMP/long.m4a"
     "$FF" -v error -y -f lavfi -i "anullsrc=r=44100:cl=stereo" -t 1 -c:a aac "$TMP/short.m4a"
+    GAINP=$(pwd)/gain/pcmgain-host
+    left() { ps -ax -o command 2>/dev/null | grep -F "$TMP" | grep -v grep | grep -c pcmgain; }
     prun() {
-        PATH="$TMP/bin:$PATH" BT_LIST="${BT_LIST:-$TMP/reconnect.conf}" BASE="$TMP/state" \
-            FFMPEG_PATH="$FF" GST_PATH="$GST" sh "$PLAYER" "$@"
+        PATH="$TMP/bin:$PATH" GAIN_PATH="${GAINP2:-$GAINP}" VOL_KEEP="$TMP/kept" EQ_KEEP="$TMP/kepteq" BT_LIST="${BT_LIST:-$TMP/reconnect.conf}" BASE="$TMP/state" \
+            FFMPEG_PATH="$FF" GST_PATH="$GST" $SH "$PLAYER" "$@"
     }
     ours() { ps -ax -o command 2>/dev/null | grep -F "$TMP" | grep -v grep | grep -c -E 'ffmpeg|gst-launch'; }
 
@@ -175,11 +220,98 @@ EOS
     check "stop during the wait: no stream" "$(ours)" 0
     echo 2 > "$TMP/btstate"
 
+    # the Kindle's own volume is held at 20 % whatever it was, up or down
+    for was in 80 10 0 20; do
+        : > "$TMP/lipc.log"; echo "$was" > "$TMP/vol"
+        prun play "$TMP/long.m4a" 0 1.0
+        w="2 "; [ "$was" = 20 ] && w=""
+        check "Kindle volume from $was" "$(cat "$TMP/state/status") $(cat "$TMP/vol") $(vols)" "playing 20 $w"
+        prun stop
+    done
+    check "stop leaves no volume control running" "$(left)" 0
+    echo 10 > "$TMP/vol"; : > "$TMP/vollag"; : > "$TMP/lipc.log"
+    prun play "$TMP/long.m4a" 0 1.0
+    check "a slow answer is waited for" "$(cat "$TMP/state/status") $(vols)" "playing 2 "
+    prun stop; rm "$TMP/vollag"
+    # and nothing plays when it cannot be trusted
+    echo 10 > "$TMP/vol"; : > "$TMP/volbad"; : > "$TMP/lipc.log"
+    prun play "$TMP/long.m4a" 0 1.0
+    check "a wrong answer: nothing plays, lowest volume" \
+        "$(cat "$TMP/state/status") $(cat "$TMP/state/error") $(vols)$(cat "$TMP/vol") $(ours)" "error no_volume 2 1 10 0"
+    rm "$TMP/volbad"
+    GAINP2=/nonexistent prun play "$TMP/long.m4a" 0 1.0
+    check "without the volume control nothing plays" "$(cat "$TMP/state/status") $(cat "$TMP/state/error") $(ours)" "error no_volume 0"
+
+    # what reaches the headphones follows the volume, live
+    "$FF" -v error -y -f lavfi -i "sine=frequency=440:sample_rate=44100,volume=6,aformat=channel_layouts=stereo" -t 30 -c:a aac "$TMP/tone.m4a"
+    cat > "$TMP/gst-record" <<EOS
+#!/bin/sh
+exec "$TMP/sink" "$TMP/heard.raw"
+EOS
+    cat > "$TMP/sink" <<'EOS'
+#!/usr/bin/env python3
+import sys, time
+out = open(sys.argv[1], "wb"); n = 0; t0 = time.time()
+while True:
+    b = sys.stdin.buffer.read1(4096)
+    if not b: break
+    out.write(b); out.flush(); n += len(b)
+    w = n / 176400 - (time.time() - t0)
+    if w > 0: time.sleep(w)
+EOS
+    chmod 755 "$TMP/sink" "$TMP/gst-record"
+    vrun volume 100 >/dev/null
+    PATH="$TMP/bin:$PATH" GAIN_PATH="$GAINP" VOL_KEEP="$TMP/kept" EQ_KEEP="$TMP/kepteq" BT_LIST="$TMP/reconnect.conf" BASE="$TMP/state" \
+        FFMPEG_PATH="$FF" GST_PATH="$TMP/gst-record" $SH "$PLAYER" play "$TMP/tone.m4a" 0 1.0
+    sleep 3; vrun volume 50 >/dev/null; sleep 1.5; vrun volume 0 >/dev/null; sleep 1.5; prun stop
+    check "heard: full, half as loud, silence" "$(python3 - "$TMP/heard.raw" <<'EOS'
+import array, sys, math
+a = array.array("h"); d = open(sys.argv[1], "rb").read(); a.frombytes(d[:len(d) // 2 * 2])
+w = 8820  # 0.1 s of stereo
+r = [math.sqrt(sum(x * x for x in a[i:i + w]) / w) for i in range(0, len(a) - w, w)]
+full = max(r)
+db = [20 * math.log10(x / full) if x else None for x in r]
+half = sum(1 for x in db if x is not None and abs(x + 10) < 0.4)
+print("silent start" if db[0] is None else "loud start", "half" if half >= 8 else half, "silence" if db[-5:] == [None] * 5 else db[-5:])
+EOS
+)" "silent start half silence"
+
+    # sleep timer: every play and resume starts one, and it pauses the audio
+    : > "$TMP/lipc.log"
+    prun play "$TMP/long.m4a" 0 1.0 Book 2
+    check "timer set" "$( [ -s "$TMP/state/sleep.at" ] && echo yes)" yes
+    check "kept awake while playing" "$(sed -n 's/.*preventScreenSaver //p' "$TMP/lipc.log" | tail -1)" 1
+    sleep 4
+    check "timer pauses" "$(cat "$TMP/state/status") $(cat "$TMP/state/paused_by")" "paused timer"
+    check "timer leaves the stream there to go on" "$(ours)" 2
+    check "may sleep once paused" "$(sed -n 's/.*preventScreenSaver //p' "$TMP/lipc.log" | tail -1)" 0
+    check "used-up timer gone" "$(ls "$TMP/state" | grep -c '^sleep')" 0
+    prun resume 3
+    check "resume starts the next one" "$(cat "$TMP/state/status") $(ls "$TMP/state" | grep -c '^sleep')$(ls "$TMP/state" | grep -c paused_by)" "playing 20"
+    sleep 5
+    check "and that one pauses too" "$(cat "$TMP/state/status")" paused
+    prun play "$TMP/long.m4a" 0 1.0 Book 60; t=$(cat "$TMP/state/sleep.at")
+    sleep 1; prun play "$TMP/long.m4a" 5 1.0 Book 60 keep
+    check "skipping keeps the running timer" "$(cat "$TMP/state/sleep.at")" "$t"
+    prun pause; sleep 1; prun play "$TMP/long.m4a" 5 1.0 Book 60 keep
+    check "skipping from a pause starts a new one" "$(( $(cat "$TMP/state/sleep.at") > t ))" 1
+    prun sleep 2; sleep 4
+    check "timer changed while playing" "$(cat "$TMP/state/status")" paused
+    prun play "$TMP/long.m4a" 0 1.0 Book 2; prun play "$TMP/long.m4a" 0 1.0 Book 60; sleep 4
+    check "an old timer does not stop a new play" "$(cat "$TMP/state/status")" playing
+    prun sleep 0; check "timer off" "$(ls "$TMP/state" | grep -c '^sleep')" 0
+    prun stop
+    prun play "$TMP/long.m4a" 0 1.0 Book
+    left=$(( $(cat "$TMP/state/sleep.at") - $(cut -d. -f1 /proc/uptime) ))
+    check "15 minutes when nothing is said" "$(( left >= 898 && left <= 900 ))" 1
+    prun stop
+    check "stop clears the timer" "$(ls "$TMP/state" | grep -c '^sleep')" 0
+
     prun play "$TMP/short.m4a" 0 1.0
     sleep 4
     check "stream end: status" "$(cat "$TMP/state/status")" ended
     check "stream end: pid files gone" "$(ls "$TMP/state" | grep -c '\.pid$')" 0
-    check "stream end: no process left" "$(ours)" 0
+    check "stream end: no process left" "$(ours) $(left)" "0 0"
 fi
 
 echo "player: $count checks, $fails failed"

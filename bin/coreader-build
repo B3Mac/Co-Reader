@@ -1,5 +1,5 @@
 #!/bin/sh
-# aloudsync-build: word timings for a book and its audiobook, for the Kindle
+# coreader-build: word timings for a book and its audiobook, for the Kindle
 # plugin. See tools/build_sync.py, or run with --help.
 self=$0
 while [ -L "$self" ]; do

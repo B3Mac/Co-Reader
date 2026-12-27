@@ -2,7 +2,7 @@
 """EPUB + audiobook -> when each word of the book is heard.
 
 Usage:
-    aloudsync-build book.epub [audiobook] [-o OUT_DIR] [--model base.en] [--lang en]
+    coreader-build book.epub [audiobook] [-o OUT_DIR] [--model base.en] [--lang en]
 
 The two files may come in either order. Without the audiobook, the audio file
 named like the book (m4b, m4a, mp3, ogg, opus) next to it is taken.
@@ -11,17 +11,17 @@ The audiobook is transcribed with whisper.cpp (whisper-cli, word timestamps),
 the transcript is aligned to the book's words, and every book word gets the
 time of its matched spoken word (unmatched words take the time of the word
 before). Needs whisper-cli and ffmpeg: brew install whisper-cpp ffmpeg.
-The speech model is downloaded once into ~/Library/Caches/aloudsync.
+The speech model is downloaded once into ~/Library/Caches/coreader.
 
 Output in OUT_DIR (default: the EPUB's folder), named after the book, which is
 what the plugin looks for:
     NAME.words.txt    the book's words, one per line, as in the book
     NAME.words.bin    one little-endian uint32 per line: milliseconds into the audio
     NAME.report.txt   how much of the book matched the audio
-The transcript is cached per chunk in ~/Library/Caches/aloudsync/NAME.asr, so a
+The transcript is cached per chunk in ~/Library/Caches/coreader/NAME.asr, so a
 stopped run goes on where it stopped.
 
-Copy NAME.words.txt and NAME.words.bin to koreader/settings/aloudsync/ on the
+Copy NAME.words.txt and NAME.words.bin to koreader/settings/coreader/ on the
 Kindle, and the audiobook anywhere on it under the book's name.
 """
 import argparse
@@ -194,7 +194,7 @@ def parse_whisper_json(data, offset):
 
 
 # ---------- setup ----------
-CACHE_DIR = os.path.expanduser("~/Library/Caches/aloudsync")
+CACHE_DIR = os.path.expanduser("~/Library/Caches/coreader")
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-%s.bin"
 AUDIO_EXT = (".m4b", ".m4a", ".mp3", ".ogg", ".opus")
 
@@ -290,7 +290,7 @@ def write_outputs(outdir, stem, words, times, report):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        prog="aloudsync-build", description=__doc__.split("\n\n")[0],
+        prog="coreader-build", description=__doc__.split("\n\n")[0],
         epilog="Output goes next to the EPUB unless -o is given.")
     ap.add_argument("files", nargs="+", metavar="FILE", help="the EPUB, and its audiobook")
     ap.add_argument("-o", "--out", help="folder for the output (default: the EPUB's folder)")
@@ -309,7 +309,7 @@ def main(argv=None):
         check_tools()
         model = model_file(args.model)
     except InputError as e:
-        ap.exit(2, "aloudsync-build: %s\n" % e)
+        ap.exit(2, "coreader-build: %s\n" % e)
 
     stem = args.stem or os.path.splitext(os.path.basename(epub))[0]
     outdir = args.out or os.path.dirname(os.path.abspath(epub))
@@ -328,7 +328,7 @@ def main(argv=None):
         "speech model": "whisper.cpp " + args.model,
     })
     print("%s: %d words, %.2f%% matched" % (stem, len(words), pct))
-    print("Copy these two files to koreader/settings/aloudsync/ on the Kindle:")
+    print("Copy these two files to koreader/settings/coreader/ on the Kindle:")
     for ext in (".words.txt", ".words.bin"):
         print("  " + os.path.join(outdir, stem + ext))
 

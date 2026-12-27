@@ -1,25 +1,30 @@
 #!/bin/sh
-# aloudplayer.sh: audiobook player for a jailbroken Kindle, driven by the
-# aloudsync KOReader plugin.
+# coreader_player.sh: audiobook player for a jailbroken Kindle, driven by the
+# coreader KOReader plugin.
 #
 # ffmpeg decodes the audiobook into a FIFO and the Kindle's own GStreamer
 # (gst-launch with mixersink) plays it to the Bluetooth headphones. atempo
 # changes the speed without changing the pitch.
 #
-#   aloudplayer.sh play <file> <start_seconds> <speed> [<book>]
-#   aloudplayer.sh pause | resume | stop
-#   aloudplayer.sh findaudio <book_stem>   print the audiobook named like the book
-#   aloudplayer.sh listen | unlisten       Bluetooth events into $BASE/bt
-#   aloudplayer.sh wifioff | wifion        Wi-Fi off with Bluetooth kept, and back
-#   aloudplayer.sh radios                  Wi-Fi and Bluetooth state
-#   aloudplayer.sh headphones              "connected" or "not connected"
+#   coreader_player.sh play <file> <start_seconds> <speed> [<book>]
+#   coreader_player.sh pause | resume | stop
+#   coreader_player.sh findaudio <book_stem>   print the audiobook named like the book
+#   coreader_player.sh listen | unlisten       Bluetooth events into $BASE/bt
+#   coreader_player.sh wifioff | wifion        Wi-Fi off with Bluetooth kept, and back
+#   coreader_player.sh radios                  Wi-Fi and Bluetooth state
+#   coreader_player.sh headphones              "connected" or "not connected"
+#   coreader_player.sh sleep SECONDS           pause in SECONDS from now; 0: no timer
+#   coreader_player.sh volume [0-100]          print the player's volume, or set it
+#   coreader_player.sh eq ["a b c d e f"]       print the equalizer, or set it (-12 to 12 dB each)
+#   coreader_player.sh keep                    keep volume and equalizer over a restart
 #
 # State lives in $BASE (tmpfs):
 #   start     "<start_seconds> <speed>" of the running stream
 #   book      the book the stream was started for (the plugin's book name)
 #   status    playing | paused | stopped | ended | error
 #   error     why, when status is error: ffmpeg_missing | audio_missing |
-#             no_gstreamer | no_headphones | ffmpeg_failed
+#             no_gstreamer | no_headphones | no_volume | ffmpeg_failed
+#   volume    the player's volume, 0 (silent) to 100, read live by pcmgain
 #   progress  "out_time_us=N": ffmpeg's latest output time (after atempo)
 #
 # play, pause, resume and stop run one at a time (lock directory $BASE/lock),
@@ -28,14 +33,20 @@
 #
 # busybox ash: no bash-isms, no pgrep.
 
-BASE=${BASE:-/tmp/aloudsync}
+BASE=${BASE:-/tmp/coreader}
 AUDIO_ROOT=${AUDIO_ROOT:-/mnt/us}
-FFMPEG_PATH=${FFMPEG_PATH:-/mnt/us/aloud/bin/ffmpeg-armhf}
+FFMPEG_PATH=${FFMPEG_PATH:-/mnt/us/co-reader/bin/ffmpeg-armhf}
 GST_PATH=${GST_PATH:-}       # gst-launch to use; found in /usr/bin when empty
-STAGE=/var/tmp/aloudsync-bin
+STAGE=/var/tmp/coreader-bin
 # the Bluetooth devices the Kindle reconnects to, as it keeps them
 BT_LIST=${BT_LIST:-/var/local/system/bt_reconnect_list.conf}
 BT_WAIT=${BT_WAIT:-8}        # seconds for Bluetooth, and then each device, to answer
+SLEEP_DEF=${SLEEP_DEF:-900}  # seconds until the sleep timer pauses the audio
+GAIN_PATH=${GAIN_PATH:-/mnt/us/co-reader/bin/pcmgain-armhf}   # the volume control
+VOL_KEEP=${VOL_KEEP:-/mnt/us/co-reader/volume}   # the volume, kept over a restart
+EQ_KEEP=${EQ_KEEP:-/mnt/us/co-reader/eq}   # the equalizer, likewise
+VOL_FIRST=50                 # the volume when none was ever set
+KINDLE_STEP=2                # the Kindle's own volume while this player plays
 
 STARTF=$BASE/start
 BOOKF=$BASE/book
@@ -44,18 +55,30 @@ ERRORF=$BASE/error
 PROGF=$BASE/progress
 FIFO=$BASE/fifo
 PFIFO=$BASE/progress.fifo
+OFIFO=$BASE/out.fifo
+VOLUMEF=$BASE/volume
+EQF=$BASE/eq
 LOCK=$BASE/lock
 LATEST=$BASE/latest
 FFPID=$BASE/ffmpeg.pid
 GSTPID=$BASE/gst.pid
 AWKPID=$BASE/awk.pid
+GAINPID=$BASE/gain.pid
 LPID=$BASE/listen.pid
+SLEEPF=$BASE/sleep.at
+SLEEPPID=$BASE/sleep.pid
 
 mkdir -p "$BASE" 2>/dev/null
 
-set_status() { echo "$1" > "$STATUSF"; }
+# While it plays the Kindle must not go to sleep: that would cut the sound.
+set_status() {
+    echo "$1" > "$STATUSF"
+    if [ "$1" = playing ]; then awake=1; else awake=0; fi
+    lipc-set-prop com.lab126.powerd preventScreenSaver "$awake" >/dev/null 2>&1
+}
 
 fail() {
+    sleep_off
     echo "$1" > "$ERRORF"
     set_status error
     exit 1
@@ -87,14 +110,14 @@ lock() {
 
 unlock() { rm -rf "$LOCK"; }
 
-# ffmpeg may sit on a vfat partition that will not execute it: then a copy in
-# tmpfs is run instead
-resolve_ffmpeg() {
-    [ -f "$FFMPEG_PATH" ] || return 1
-    if [ -x "$FFMPEG_PATH" ]; then echo "$FFMPEG_PATH"; return 0; fi
+# the programs may sit on a vfat partition that will not execute them: then a
+# copy in tmpfs is run instead
+resolve() {
+    [ -f "$1" ] || return 1
+    if [ -x "$1" ]; then echo "$1"; return 0; fi
     mkdir -p "$STAGE" 2>/dev/null
-    cp -f "$FFMPEG_PATH" "$STAGE/ffmpeg" 2>/dev/null && chmod 755 "$STAGE/ffmpeg" 2>/dev/null
-    [ -x "$STAGE/ffmpeg" ] && { echo "$STAGE/ffmpeg"; return 0; }
+    cp -f "$1" "$STAGE/$2" 2>/dev/null && chmod 755 "$STAGE/$2" 2>/dev/null
+    [ -x "$STAGE/$2" ] && { echo "$STAGE/$2"; return 0; }
     return 1
 }
 
@@ -177,14 +200,119 @@ connect_headphones() {
     return 1
 }
 
+# Volume. The Kindle's own (audiomgrd speakerVolume) is no use as a control. It
+# is set in steps of 10 % but read in percent, so setting 25 gives 80. And its
+# percents are not loudness: by the table in libmixerCommon 10 % is -34.5 dB,
+# 20 % -24, 30 % -14, 40 % -6, 50 % -1, and from 60 % on it goes ABOVE full
+# volume (+4, +14 at 80 %, +24 at 100 %), 10 dB being twice as loud.
+#
+# So it stays at KINDLE_STEP, and pcmgain, which can only make sound quieter,
+# does the volume below that: 100 is the Kindle's 20 %, 50 half as loud, which
+# is the Kindle's 10 %, and 0 silent. Without pcmgain, or if the Kindle does not
+# confirm the step, nothing plays.
+kindle_volume() {
+    p=$(lipc-get-prop com.lab126.audiomgrd speakerVolume 2>/dev/null)
+    case "$p" in ''|*[!0-9]*) return 1 ;; esac
+    echo "$p"
+}
+
+# The answer may lag a moment; anything louder than what was there before and
+# than what is wanted is an error at once, and the Kindle is put to its lowest.
+hold_kindle_volume() {
+    want=$((KINDLE_STEP * 10))
+    was=$(kindle_volume) || return 1
+    [ "$was" = "$want" ] && return 0
+    top=$want; [ "$was" -gt "$top" ] && top=$was
+    lipc-set-prop com.lab126.audiomgrd speakerVolume "$KINDLE_STEP" >/dev/null 2>&1
+    for _try in 1 2 3 4 5 6 7 8 9 10; do
+        now=$(kindle_volume) || now=999
+        [ "$now" = "$want" ] && return 0
+        [ "$now" -gt "$top" ] && break
+        nap 100000
+    done
+    lipc-set-prop com.lab126.audiomgrd speakerVolume 1 >/dev/null 2>&1
+    return 1
+}
+
+# the volume now: what was set, else what was kept, else VOL_FIRST
+volume_now() {
+    for f in "$VOLUMEF" "$VOL_KEEP"; do
+        v=$(cat "$f" 2>/dev/null)
+        case "$v" in ''|*[!0-9]*|????*) continue ;; esac
+        [ "$v" -le 100 ] && { echo "$v"; return; }
+    done
+    echo "$VOL_FIRST"
+}
+
+# six whole numbers from -12 to 12, for 100, 250, 630, 1600, 4000, 10000 Hz
+eq_ok() {
+    n=0
+    for x in $1; do
+        case "$x" in 0|[1-9]|-[1-9]|1[0-2]|-1[0-2]) n=$((n + 1)) ;; *) return 1 ;; esac
+    done
+    [ "$n" = 6 ]
+}
+
+eq_now() {
+    for f in "$EQF" "$EQ_KEEP"; do
+        v=$(cat "$f" 2>/dev/null)
+        set -f; eq_ok "$v" && { echo "$v"; set +f; return; }; set +f
+    done
+    echo "0 0 0 0 0 0"
+}
+
+# written beside and moved into place, so that no half-written file is read
+volume_set() {
+    echo "$1" > "$VOLUMEF.$$" && mv -f "$VOLUMEF.$$" "$VOLUMEF"
+    echo "$1" > "$VOL_KEEP" 2>/dev/null
+}
+
+# Sleep timer. Every play and resume starts a new one, SLEEP_DEF seconds unless
+# told otherwise, and at its end the audio is paused. $SLEEPF holds the end as
+# uptime seconds (uptime does not jump when the clock is set); a small watcher
+# waits for it, so the timer works whatever KOReader is doing.
+uptime_s() { cut -d. -f1 /proc/uptime; }
+
+sleep_off() {
+    pid=$(pid_from "$SLEEPPID")
+    rm -f "$SLEEPF" "$SLEEPPID"
+    [ -n "$pid" ] && kill "$pid" 2>/dev/null
+    return 0
+}
+
+sleep_arm() {
+    sleep_off
+    case "$1" in ''|0|*[!0-9]*) return 0 ;; esac
+    end=$(( $(uptime_s) + $1 ))
+    echo "$end" > "$SLEEPF"
+    (
+        trap - EXIT
+        read -r me _rest < /proc/self/stat
+        while left=$(( end - $(uptime_s) )); [ "$left" -gt 0 ]; do
+            [ "$left" -gt 5 ] && left=5
+            sleep "$left"
+            [ "$(pid_from "$SLEEPPID")" = "$me" ] || exit 0
+        done
+        lock "$me"
+        if [ "$(pid_from "$SLEEPPID")" = "$me" ] && [ "$(cat "$STATUSF")" = playing ]; then
+            rm -f "$SLEEPF" "$SLEEPPID"
+            signal_stream STOP
+            echo timer > "$BASE/paused_by"
+            set_status paused
+        fi
+        unlock
+    ) >/dev/null 2>&1 </dev/null &
+    echo $! > "$SLEEPPID"
+}
+
 kill_stream() {
     killed=""
-    for f in "$FFPID" "$GSTPID" "$AWKPID"; do
+    for f in "$FFPID" "$GSTPID" "$GAINPID" "$AWKPID"; do
         pid=$(pid_from "$f")
         rm -f "$f"
         [ -n "$pid" ] && kill -9 "$pid" 2>/dev/null && killed=1
     done
-    rm -f "$FIFO" "$PFIFO"
+    rm -f "$FIFO" "$PFIFO" "$OFIFO"
     # give mixersink time to let go of its input before a new stream opens it
     [ -n "$killed" ] && sleep 1
     return 0
@@ -205,7 +333,7 @@ case "$1" in
 play|stop) echo $$ > "$LATEST" ;;
 esac
 case "$1" in
-play|pause|resume|stop)
+play|pause|resume|stop|sleep)
     lock $$
     trap unlock EXIT
     ;;
@@ -214,29 +342,44 @@ esac
 case "$1" in
 play)
     FILE="$2"; START="${3:-0}"; SPEED="${4:-1.0}"; BOOK="${5:-}"
+    SLEEP="${6:-$SLEEP_DEF}"
+    # skipping about while it plays ("keep") leaves the running timer alone
+    if [ "${7:-}" = keep ] && [ "$(cat "$STATUSF" 2>/dev/null)" = playing ]; then
+        KEEP=1
+    else
+        KEEP=""
+    fi
     [ "$(pid_from "$LATEST")" = "$$" ] || exit 0
     kill_stream
     rm -f "$PROGF" "$ERRORF"
     set_status stopped
     # first, so that a failure below is reported to the book that played
     printf '%s\n' "$BOOK" > "$BOOKF"
-    FFMPEG=$(resolve_ffmpeg) || fail ffmpeg_missing
+    FFMPEG=$(resolve "$FFMPEG_PATH" ffmpeg) || fail ffmpeg_missing
     [ -f "$FILE" ] || fail audio_missing
     GST=$(find_gst) || fail no_gstreamer
+    GAIN=$(resolve "$GAIN_PATH" pcmgain) || fail no_volume
     wake_audio
     connect_headphones || { superseded && exit 0; fail no_headphones; }
     pick_rate "$GST"
-    mkfifo "$FIFO" "$PFIFO" 2>/dev/null
+    hold_kindle_volume || fail no_volume
+    [ -f "$VOLUMEF" ] || volume_set "$(volume_now)"
+    [ -f "$EQF" ] || eq_now > "$EQF"
+    mkfifo "$FIFO" "$PFIFO" "$OFIFO" 2>/dev/null
     "$GST" -q fdsrc fd=0 '!' "$(caps_for "$GST" "$RATE" "$CH")" '!' mixersink \
-        < "$FIFO" >/dev/null 2>&1 &
+        < "$OFIFO" >/dev/null 2>&1 &
     echo $! > "$GSTPID"
+    "$GAIN" "$VOLUMEF" "$CH" "$RATE" "$EQF" < "$FIFO" > "$OFIFO" 2>/dev/null &
+    echo $! > "$GAINPID"
     # ffmpeg's progress report grows for as long as it plays; only the latest
     # output time is kept
     awk -v out="$PROGF" '/^out_time_us=/ { print > out; close(out) }' \
         < "$PFIFO" >/dev/null 2>&1 &
     echo $! > "$AWKPID"
     echo "$START $SPEED" > "$STARTF"
+    rm -f "$BASE/paused_by"
     set_status playing
+    [ -n "$KEEP" ] || sleep_arm "$SLEEP"
     # No -re: mixersink's queue is ~93 ms, so real-time pacing starves it on
     # any disk stall; the FIFO paces ffmpeg instead and absorbs the stalls.
     # The watcher records how the stream ended once the last sample has been
@@ -256,26 +399,31 @@ play)
         while [ "$rc" = 0 ] && alive "$gst"; do nap 200000; done
         lock "$(sh -c 'echo $PPID')"
         if [ "$(pid_from "$FFPID")" = "$me" ]; then
+            sleep_off
             if [ "$rc" = 0 ]; then
                 set_status ended
             else
                 echo ffmpeg_failed > "$ERRORF"
                 set_status error
             fi
-            rm -f "$FFPID" "$GSTPID" "$AWKPID" "$FIFO" "$PFIFO"
+            rm -f "$FFPID" "$GSTPID" "$GAINPID" "$AWKPID" "$FIFO" "$PFIFO" "$OFIFO"
         fi
         unlock
     ) >/dev/null 2>&1 &
     ;;
 pause)
+    sleep_off
     signal_stream STOP
     set_status paused
     ;;
 resume)
     signal_stream CONT
+    rm -f "$BASE/paused_by"
     set_status playing
+    sleep_arm "${2:-$SLEEP_DEF}"
     ;;
 stop)
+    sleep_off
     kill_stream
     rm -f "$ERRORF"
     set_status stopped
@@ -285,7 +433,7 @@ findaudio)
     want=$(printf '%s' "$2" | tr 'A-Z' 'a-z')
     [ -n "$want" ] || exit 1
     find "$AUDIO_ROOT" -maxdepth 4 -type f \( -iname '*.m4b' -o -iname '*.m4a' \
-        -o -iname '*.mp3' -o -iname '*.ogg' -o -iname '*.opus' \) 2>/dev/null |
+        -o -iname '*.ffconcat' -o -iname '*.mp3' -o -iname '*.ogg' -o -iname '*.opus' \) 2>/dev/null |
     while IFS= read -r f; do
         name=$(basename "$f" | tr 'A-Z' 'a-z')
         if [ "${name%.*}" = "$want" ]; then echo "$f"; break; fi
@@ -322,11 +470,37 @@ wifion)
 headphones)
     if [ "$(bt_state)" = 2 ]; then echo connected; else echo "not connected"; fi
     ;;
+sleep)
+    [ "$(cat "$STATUSF" 2>/dev/null)" = playing ] && sleep_arm "${2:-$SLEEP_DEF}"
+    ;;
+volume)
+    case "${2:-}" in
+    '') ;;
+    *[!0-9]*|????*) echo "volume: 0 to 100" >&2; exit 2 ;;
+    *) v=$2; [ "$v" -gt 100 ] && v=100
+        volume_set "$v" ;;
+    esac
+    volume_now
+    ;;
+eq)
+    if [ -n "${2:-}" ]; then
+        set -f
+        eq_ok "$2" || { echo "eq: six whole numbers from -12 to 12" >&2; exit 2; }
+        echo "$2" > "$EQF.$$" && mv -f "$EQF.$$" "$EQF"
+        echo "$2" > "$EQ_KEEP" 2>/dev/null
+    fi
+    eq_now
+    ;;
+keep)
+    volume_now > "$BASE/keep.$$" && cat "$BASE/keep.$$" > "$VOL_KEEP" 2>/dev/null
+    eq_now > "$BASE/keep.$$" && cat "$BASE/keep.$$" > "$EQ_KEEP" 2>/dev/null
+    rm -f "$BASE/keep.$$"
+    ;;
 radios)
     echo "wifi=$(lipc-get-prop com.lab126.wifid enable 2>/dev/null) cm=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null) bt=$(bt_state)"
     ;;
 *)
-    echo "usage: aloudplayer.sh play|pause|resume|stop|findaudio|listen|unlisten|wifioff|wifion|radios|headphones ..." >&2
+    echo "usage: coreader_player.sh play|pause|resume|stop|findaudio|listen|unlisten|wifioff|wifion|radios|headphones|sleep|volume|eq|keep ..." >&2
     exit 2
     ;;
 esac

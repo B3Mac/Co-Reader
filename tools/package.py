@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
-"""Build a zip to unpack at the root of the Kindle's storage (/mnt/us).
+"""Build a zip to unpack at the top of the Kindle's storage (/mnt/us).
 
 Usage:
-    package.py out.zip [--ffmpeg ffmpeg-armhf] [--book-data DIR ...] [--audio FILE ...]
+    package.py out.zip [--gain pcmgain-armhf] [--ffmpeg ffmpeg-armhf]
+                       [--book-data DIR ...] [--audio FILE ...]
 
 Contents:
-    koreader/plugins/aloudsync.koplugin/   the plugin, always
-    aloud/bin/ffmpeg-armhf                 with --ffmpeg (a static ARMv7 hard-float build)
-    koreader/settings/aloudsync/NAME.*     with --book-data: every NAME.words.txt and
-                                           NAME.words.bin pair (and NAME.report.txt) in DIR
-    audiobooks/FILE                        with --audio
+    koreader/plugins/coreader.koplugin/   the plugin, always
+    documents/Co-Reader.sh                the tile in the Kindle's library, always
+    co-reader/bin/pcmgain-armhf           with --gain: the volume control
+    co-reader/bin/ffmpeg-armhf            with --ffmpeg: the decoder
+    koreader/settings/coreader/NAME.*     with --book-data: every NAME.words.txt and
+                                          NAME.words.bin pair (and NAME.report.txt) in DIR
+    audiobooks/FILE                       with --audio
 """
 import argparse
+import base64
 import glob
 import os
 import sys
 import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-PLUGIN = os.path.join(ROOT, "plugin", "aloudsync.koplugin")
-EXECUTABLE = {"aloudplayer.sh", "ffmpeg-armhf"}
+PLUGIN = os.path.join(ROOT, "plugin", "coreader.koplugin")
+EXECUTABLE = {"coreader_player.sh", "ffmpeg-armhf", "pcmgain-armhf", "Co-Reader.sh"}
 STORED = (".m4b", ".m4a", ".mp3", ".ogg", ".opus")
 
 
@@ -36,17 +40,30 @@ def book_files(data_dir):
         for ext, required in (("words.txt", True), ("words.bin", True), ("report.txt", False)):
             path = os.path.join(data_dir, "%s.%s" % (stem, ext))
             if os.path.isfile(path):
-                out.append((path, "koreader/settings/aloudsync/%s.%s" % (stem, ext)))
+                out.append((path, "koreader/settings/coreader/%s.%s" % (stem, ext)))
             elif required:
                 sys.exit("%s is missing: a book needs both words files" % path)
     return out
 
 
-def build(out, ffmpeg=None, book_data=(), audio=()):
-    items = [(os.path.join(PLUGIN, n), "koreader/plugins/aloudsync.koplugin/" + n)
-             for n in sorted(os.listdir(PLUGIN)) if os.path.isfile(os.path.join(PLUGIN, n))]
+def launcher():
+    """The library tile: a script with its cover inside, as the Kindle wants it."""
+    with open(os.path.join(ROOT, "assets", "cover.png"), "rb") as f:
+        cover = base64.b64encode(f.read()).decode()
+    with open(os.path.join(ROOT, "launcher", "Co-Reader.sh.in"), encoding="utf-8") as f:
+        return f.read().replace("@ICON@", cover).encode()
+
+
+def build(out, ffmpeg=None, book_data=(), audio=(), gain=None):
+    items = []
+    for folder, _dirs, names in sorted(os.walk(PLUGIN)):
+        for n in sorted(names):
+            path = os.path.join(folder, n)
+            items.append((path, "koreader/plugins/coreader.koplugin/" + os.path.relpath(path, PLUGIN)))
+    if gain:
+        items.append((gain, "co-reader/bin/pcmgain-armhf"))
     if ffmpeg:
-        items.append((ffmpeg, "aloud/bin/ffmpeg-armhf"))
+        items.append((ffmpeg, "co-reader/bin/ffmpeg-armhf"))
     for d in book_data:
         items.extend(book_files(d))
     for a in audio:
@@ -62,17 +79,22 @@ def build(out, ffmpeg=None, book_data=(), audio=()):
                     if not block:
                         break
                     dst.write(block)
-    return [arc for _path, arc in items]
+        info = zipfile.ZipInfo("documents/Co-Reader.sh", (2026, 1, 1, 0, 0, 0))
+        info.external_attr = 0o755 << 16
+        info.compress_type = zipfile.ZIP_DEFLATED
+        z.writestr(info, launcher())
+    return [arc for _path, arc in items] + ["documents/Co-Reader.sh"]
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("out")
+    ap.add_argument("--gain", help="gain/pcmgain.c built for the Kindle")
     ap.add_argument("--ffmpeg", help="static ARMv7 hard-float ffmpeg to include")
     ap.add_argument("--book-data", action="append", default=[], help="folder with NAME.words.* files")
     ap.add_argument("--audio", action="append", default=[], help="audiobook file to include")
     args = ap.parse_args(argv)
-    for arc in build(args.out, args.ffmpeg, args.book_data, args.audio):
+    for arc in build(args.out, args.ffmpeg, args.book_data, args.audio, args.gain):
         print(arc)
     print("%s: %.1f MB" % (args.out, os.path.getsize(args.out) / 1048576))
 

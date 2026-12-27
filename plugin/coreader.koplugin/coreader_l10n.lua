@@ -5,10 +5,10 @@
 local M = {}
 
 M.bg = {
-    ["Aloud sync"] = "Aloud sync",
-    ["Plays the audiobook in KOReader and turns the pages with the narrator, from word timings made with aloudsync-build. Kindle only."] =
-        "Пуска аудиокнигата в KOReader и обръща страниците с гласа по времената на думите от aloudsync-build. Само за Kindle.",
-    ["Audiobook (Aloud sync)"] = "Аудиокнига (Aloud sync)",
+    ["Co-Reader"] = "Co-Reader",
+    ["Plays the audiobook in KOReader and turns the pages with the narrator, from word timings made with coreader-build. Kindle only."] =
+        "Пуска аудиокнигата в KOReader и обръща страниците с гласа по времената на думите от coreader-build. Само за Kindle.",
+    ["Audiobook (Co-Reader)"] = "Аудиокнига (Co-Reader)",
     ["Audiobook path"] = "Път до аудиокнигата",
     ["Audiobook: back 30 seconds"] = "Аудио: назад 30 секунди",
     ["Audiobook: forward 30 seconds"] = "Аудио: напред 30 секунди",
@@ -51,8 +51,8 @@ M.bg = {
     ["This Kindle has no GStreamer player (gst-launch)"] = "Този Kindle няма плеър GStreamer (gst-launch)",
     ["Wi-Fi: %1 · BT: %2"] = "Wi-Fi: %1 · BT: %2",
     ["connected"] = "свързан",
-    ["ffmpeg is missing: copy ffmpeg-armhf to /mnt/us/aloud/bin/"] =
-        "Няма ffmpeg: копирай ffmpeg-armhf в /mnt/us/aloud/bin/",
+    ["ffmpeg is missing: copy ffmpeg-armhf to /mnt/us/co-reader/bin/"] =
+        "Няма ffmpeg: копирай ffmpeg-armhf в /mnt/us/co-reader/bin/",
     ["off"] = "изкл.",
     ["on"] = "вкл.",
 }

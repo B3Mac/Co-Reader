@@ -1,0 +1,50 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit ffmpeg gawk busybox qemu-user-static \
+            gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+      - name: Test
+        run: make test
+      - name: Build for the Kindle
+        run: make dist
+      - name: Test the Kindle's volume control
+        run: GAIN="qemu-arm-static dist/pcmgain-armhf" python3 -W ignore tests/test_gain.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: co-reader
+          path: |
+            dist/co-reader-kindle.zip
+            dist/ffmpeg-n6.1.1-source.tar.xz
+
+  attach:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Add the files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name co-reader --dir files
+          gh release upload "$TAG" files/* --repo "$GITHUB_REPOSITORY" --clobber
