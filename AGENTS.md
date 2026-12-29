@@ -68,21 +68,30 @@ the page in the book by that. So the words must come from **the same EPUB** that
 A sentence ends at a word that ends in `.`, `!`, `?` or `…`, closing quotes and brackets aside, so
 **keep the punctuation**: without it nothing is split into sentences.
 
-**Make them** with the tool here (needs `ffmpeg`, `ffprobe`, and `whisper-cli` from whisper.cpp):
+**Make them** with the tool here. It needs `ffmpeg`, `ffprobe`, and either `stalign` (Storyteller's
+aligner; preferred, and taken by itself if it is in `PATH`) or `whisper-cli` (whisper.cpp):
 
 ```sh
-bin/coreader-build "NAME.epub" "NAME.m4b"                          # English
-bin/coreader-build "NAME.epub" "NAME.m4b" --model base --lang de   # another language
+bin/coreader-build "NAME.epub" "NAME.m4b"              # English
+bin/coreader-build "NAME.epub" "NAME.m4b" --lang de    # another language
+bin/coreader-build "NAME.epub" "NAME.m4b" --engine whisper
 ```
 
-- `whisper-cli`: `brew install whisper-cpp` on macOS. On Linux build it from source, the command is
-  in [docs/GUIDE.md](docs/GUIDE.md#3-make-the-timing-file), step a.
-- The first run downloads the model (141 MB) from huggingface.co. Without access to it, put
-  `ggml-base.en.bin` into `~/.cache/coreader/` (macOS: `~/Library/Caches/coreader/`) by hand.
-- It works in chunks of 20 minutes and keeps each, so it can be stopped and run again. For a long
-  book run it in the background and look at its output; it prints a line per chunk.
-- The last line has the share of words matched. Above 90 % is good. If it is low, read the first
-  lines of the chunk JSON in the cache folder: wrong language, another edition, or an abridged book.
+- `stalign`: one file to download for Linux x64, the command with its checksum is in
+  [docs/GUIDE.md](docs/GUIDE.md#3-make-the-timing-file), step a. There are builds for Linux arm64 and
+  Windows as well (`stalign-linux-arm64`, `stalign.exe`, same address; not tried here), none for macOS.
+  Do not use the npm package `@storyteller-platform/align` 0.2.16 on Linux: it wants Node 24, and
+  two versions of `onnxruntime-node` get in each other's way. The model (about 190 MB) comes from gitlab.com.
+- `whisper-cli`: `brew install whisper-cpp` on macOS; on Linux it is built from source, same step. Its
+  model (141 MB) comes from huggingface.co. Without access to that, put `ggml-base.en.bin` into
+  `~/.cache/coreader/` (macOS: `~/Library/Caches/coreader/`) by hand.
+- It works in pieces of 30 (whisper 20) minutes and keeps what it heard in each, so it can be stopped
+  and run again. For a long book run it in the background and look at its output. `stalign`
+  listens with about one processor core and 500 MB of memory. Matching comes last, in one go that cannot
+  be resumed: 8 minutes and 4 GB of memory for a book of 53 hours, seconds for a short one. Free space
+  needed: twice the audiobook. A small NAS is the wrong place for it.
+- The last line has the share of words matched. Above 90 % is good. If it is low: wrong language,
+  another edition, or an abridged book.
 
 **Check them** before copying:
 
@@ -93,8 +102,10 @@ tools/check_timing.py "NAME.words.txt" "NAME.epub" --at 600
 It ends with 0 if the files are sound, and prints the words heard at that second. Compare that with
 the audio: `ffmpeg -ss 600 -t 10 -i NAME.m4b /tmp/ten-seconds.wav`.
 
-**Other sources.** Anything that gives a time per word will do (BookBridge: `tools/from_bookbridge.py`;
-WhisperX, Montreal Forced Aligner, EPUB 3 media overlays). Take the words with
+**Other sources.** An EPUB 3 with media overlays, such as a finished book from a Storyteller server:
+`tools/from_storyteller.py ALIGNED.epub NAME.epub NAME.m4b`. The second is the plain EPUB that is on the
+Kindle; the audiobook may be left out if it was not cut up. BookBridge: `tools/from_bookbridge.py`.
+Anything else that gives a time per word (WhisperX, Montreal Forced Aligner): take the words with
 `build_sync.book_words(build_sync.epub_paragraphs(epub))`, a time for each with
 `build_sync.align(words, [(spoken, start, end), …])`, and write both files with
 `build_sync.write_outputs(folder, NAME, words, times, {})`.

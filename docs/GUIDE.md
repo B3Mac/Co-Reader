@@ -52,27 +52,44 @@ documents/Immersive Reader.sh           the tile
 
 ## 3. Make the timing file
 
-This is done once per book, on the computer. The computer listens to the audiobook and writes down
-what it hears and when (with [whisper.cpp](https://github.com/ggml-org/whisper.cpp), offline).
-That is then matched with the text of your EPUB, word by word.
+This is done once per book, on the computer. The computer listens to the audiobook and works out
+when each word of your EPUB is heard. It follows the real narrator, and nothing leaves your computer.
 
-**a. Get the tools.** You need Python 3.8 or later, `ffmpeg`, and `whisper-cli` from whisper.cpp.
+**a. Get the tools.** You need Python 3.8 or later, `ffmpeg`, and one of these two to do the listening:
 
-On a Mac:
+| | Storyteller's aligner (`stalign`) | whisper.cpp (`whisper-cli`) |
+|---|---|---|
+| How close, in our test | a sentence starts within 0.1 s | mostly within 0.3 s, at worst 1.4 s |
+| 10 hours of audiobook on two processor cores | about 20 minutes | about an hour and a half |
+| Ready-made for | Linux, Windows | Mac |
+
+If both are there, Storyteller's is used.
+
+*Linux, and [WSL](https://learn.microsoft.com/windows/wsl/install) on Windows* (213 MB, from
+[Storyteller](https://storyteller-platform.dev); the command checks that it is the file we tested):
+
+```sh
+sudo apt-get install -y ffmpeg python3 curl && mkdir -p ~/.local/bin && curl -L -o ~/.local/bin/stalign "https://gitlab.com/api/v4/projects/storyteller-platform%2Fstoryteller/packages/generic/stalign/0.2.19/stalign-linux-x64" && echo "05e6abdf44210deddf560acc73a938a6ee0b9e1d35fc6d80ba05aa0621cbd6b4  $HOME/.local/bin/stalign" | sha256sum -c && chmod +x ~/.local/bin/stalign
+```
+
+If `stalign` is then not found, open a new terminal: `~/.local/bin` is only looked at if it was
+there at login. WSL should work but has not been tried.
+
+*Mac:*
 
 ```sh
 brew install whisper-cpp ffmpeg
 ```
 
-On Linux (Ubuntu or Debian; whisper.cpp is built from its source). On Windows, use the same in
-[WSL](https://learn.microsoft.com/windows/wsl/install), which should work but has not been tried:
+<details><summary>whisper.cpp on Linux</summary>
+
+It is built from its source:
 
 ```sh
 sudo apt-get install -y git cmake g++ ffmpeg python3 && git clone --depth 1 --branch v1.7.6 https://github.com/ggml-org/whisper.cpp ~/whisper.cpp && cmake -S ~/whisper.cpp -B ~/whisper.cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build ~/whisper.cpp/build -j --target whisper-cli && mkdir -p ~/.local/bin && ln -sf ~/whisper.cpp/build/bin/whisper-cli ~/.local/bin/whisper-cli
 ```
 
-If `whisper-cli` is then not found, open a new terminal: `~/.local/bin` is only looked at if it was
-there at login.
+</details>
 
 **b. Get this repository.** Green "Code" button, "Download ZIP", or `git clone`. Open a terminal in
 its folder.
@@ -86,11 +103,10 @@ here to the end: it is how the app knows what belongs together.
 bin/coreader-build "/path/to/The Book.epub" "/path/to/The Book.m4b"
 ```
 
-The first run downloads the speech model (141 MB, once). It does the audiobook in pieces of 20
-minutes and says how far it is. Stopped halfway? Run the same command again and it goes on where it
-was. As a measure: a small Linux machine with
-two processor cores took 2 minutes for 13 minutes of audiobook, so about an hour and a half for a
-10-hour book. A recent computer is quicker.
+The first run downloads a speech model (about 190 MB, or 141 MB for whisper.cpp; once). It does the
+audiobook in pieces and shows how far it is. Stopped halfway? Run the same command again and it goes
+on where it was. While it works it needs free space for about twice the size of the audiobook, and for a
+very long one (50 hours) about 4 GB of memory.
 
 **e. Look at the result.** Next to the EPUB there are now:
 
@@ -107,8 +123,8 @@ The last line on the screen says how many words matched:
 - **well below that**: the EPUB and the audiobook are different editions or translations, or the
   language is wrong.
 
-For a language other than English add, for example, `--lang de --model base`. If a narrator mumbles
-or has a heavy accent, `--model small.en` hears better and takes longer.
+For a language other than English add it, for example `--lang de`. Sixteen languages are quick with
+Storyteller's aligner; for the others it takes a larger and much slower model by itself.
 
 To be sure, compare a spot with your own ears. This prints the words heard at 10 minutes:
 
@@ -116,9 +132,15 @@ To be sure, compare a spot with your own ears. This prints the words heard at 10
 tools/check_timing.py "/path/to/The Book.words.txt" "/path/to/The Book.epub" --at 600
 ```
 
-> **Have [BookBridge](https://github.com/cporcellijr/bookbridge) already?** It has done this work
-> for your Audiobookshelf library. `tools/from_bookbridge.py` turns its alignment into the same two
-> files in seconds; the command is at the top of that file.
+> **Have [Storyteller](https://storyteller-platform.dev) already?** Then the work is done: download
+> the finished book from it and run
+> `tools/from_storyteller.py "The Book (from Storyteller).epub" "The Book.epub" "The Book.m4b"`.
+> The second is the plain EPUB that goes on the Kindle. It takes seconds. Any other EPUB with
+> read-along narration ("media overlays") works the same way.
+>
+> **Have [BookBridge](https://github.com/cporcellijr/bookbridge)?** It has done this work for your
+> Audiobookshelf library too. `tools/from_bookbridge.py` turns its alignment into the same two files;
+> the command is at the top of that file.
 
 ## 4. Copy the book over
 

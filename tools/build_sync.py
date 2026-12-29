@@ -2,25 +2,25 @@
 """EPUB + audiobook -> when each word of the book is heard.
 
 Usage:
-    coreader-build book.epub [audiobook] [-o OUT_DIR] [--model base.en] [--lang en]
+    coreader-build book.epub [audiobook] [-o OUT_DIR] [--lang en] [--engine whisper]
 
 The two files may come in either order. Without the audiobook, the audio file
 named like the book (m4b, m4a, mp3, ogg, opus) next to it is taken.
 
-The audiobook is transcribed with whisper.cpp (whisper-cli, word timestamps),
-the transcript is aligned to the book's words, and every book word gets the
-time of its matched spoken word (unmatched words take the time of the word
-before). Needs whisper-cli and ffmpeg, see docs/GUIDE.md for how to get them.
-The speech model is downloaded once into the cache folder: ~/Library/Caches/coreader
-on a Mac, ~/.cache/coreader elsewhere.
+Two programs can listen to the audiobook, both on this computer:
+  stalign      the aligner of Storyteller, taken if it is installed: quicker and closer
+  whisper-cli  whisper.cpp: its transcript is matched to the book's words, and a
+               word that is not found takes the time of the word before
+Either needs ffmpeg as well. docs/GUIDE.md says how to get them. The speech model is
+downloaded once.
 
 Output in OUT_DIR (default: the EPUB's folder), named after the book, which is
 what the plugin looks for:
     NAME.words.txt    the book's words, one per line, as in the book
     NAME.words.bin    one little-endian uint32 per line: milliseconds into the audio
     NAME.report.txt   how much of the book matched the audio
-The transcript is kept in the cache folder too, in NAME.asr, chunk by chunk, so a
-stopped run goes on where it stopped.
+What was heard is kept piece by piece in the cache folder (~/Library/Caches/coreader on
+a Mac, ~/.cache/coreader elsewhere), so a stopped run goes on where it stopped.
 
 Copy NAME.words.txt and NAME.words.bin to koreader/settings/coreader/ on the
 Kindle, and the audiobook anywhere on it under the book's name.
@@ -225,11 +225,12 @@ def find_inputs(paths):
     raise InputError("no audiobook named like the book next to it: give it as well")
 
 
-def check_tools():
-    missing = [t for t in ("whisper-cli", "ffmpeg", "ffprobe") if not shutil.which(t)]
+def check_tools(engine="whisper"):
+    listener = {"whisper": "whisper-cli", "storyteller": "stalign"}[engine]
+    missing = [t for t in (listener, "ffmpeg", "ffprobe") if not shutil.which(t)]
     if missing:
-        how = ("install with  brew install whisper-cpp ffmpeg" if sys.platform == "darwin"
-               else "see step 3 of docs/GUIDE.md")
+        how = ("install with  brew install whisper-cpp ffmpeg"
+               if sys.platform == "darwin" and engine == "whisper" else "see step 3 of docs/GUIDE.md")
         raise InputError("%s not found: %s" % (", ".join(missing), how))
 
 
@@ -246,6 +247,62 @@ def model_file(name):
         raise InputError("could not download the model %s: %s" % (name, e))
     os.replace(path + ".part", path)
     return path
+
+
+# ---------- Storyteller ----------
+# the languages of its quick model; its other one, mms, knows all and is slow
+QUICK = {"ar", "ca", "de", "en", "es", "fo", "fr", "hy", "is", "kk", "mt", "pl", "pt", "ru", "zh", "ja"}
+
+
+def storyteller_model(lang):
+    return "quartznet15x5" if re.split("[-_]", lang.lower())[0] in QUICK else "mms"
+
+
+def pieces(audio, folder, length=1800):
+    """The audiobook in `folder`, cut into pieces of half an hour without converting it.
+    What was heard is kept per piece, so a stopped run goes on where it was, and a
+    book of 50 hours needs no more memory than a short one."""
+    st = os.stat(audio)
+    note = "%s\n%d\n%d\n%d\n" % (os.path.abspath(audio), st.st_size, int(st.st_mtime), length)
+    done = os.path.join(os.path.dirname(folder), "audio.txt")
+    try:
+        with open(done, encoding="utf-8") as f:
+            if f.read() == note and os.listdir(folder):
+                return
+    except OSError:
+        pass
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    ext = os.path.splitext(audio)[1].lower()
+    ext = ".m4a" if ext == ".m4b" else ext
+    subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-i", audio, "-map", "0:a:0", "-map_metadata", "-1",
+                    "-c", "copy", "-f", "segment", "-segment_time", str(length), "-reset_timestamps", "1",
+                    os.path.join(folder, "p%03d" + ext)], check=True)
+    with open(done, "w", encoding="utf-8") as f:
+        f.write(note)
+
+
+def storyteller(epub, audio, lang, model, work):
+    """The EPUB with its narration in it, a time for each word, made by Storyteller's aligner."""
+    folder = os.path.join(work, "audio")
+    pieces(audio, folder)
+    aligned = os.path.join(work, "aligned.epub")
+    subprocess.run(["stalign", "--ctc", "--model", model, "--language", lang, "--granularity", "word",
+                    "--autoupgrade", "--emissions", os.path.join(work, "heard"), "--audiobook", folder,
+                    "--epub", epub, "--output", aligned], check=True)
+    return aligned
+
+
+def build_with_storyteller(epub, audio, lang, model, outdir, stem):
+    """Writes the timing files; returns (number of words, share timed)."""
+    import from_storyteller
+    work = os.path.join(CACHE_DIR, stem + ".storyteller")
+    os.makedirs(work, exist_ok=True)
+    aligned = storyteller(epub, audio, lang, model, work)
+    _base, count, share = from_storyteller.convert(
+        aligned, epub, audio, outdir, stem, "Storyteller's aligner, " + model)
+    shutil.rmtree(work, ignore_errors=True)     # as large as the audiobook
+    return count, share
 
 
 # ---------- alignment ----------
@@ -299,19 +356,27 @@ def main(argv=None):
     ap.add_argument("files", nargs="+", metavar="FILE", help="the EPUB, and its audiobook")
     ap.add_argument("-o", "--out", help="folder for the output (default: the EPUB's folder)")
     ap.add_argument("--stem", help="name of the output files (default: the EPUB's name)")
-    ap.add_argument("--model", default="base.en",
-                    help="whisper.cpp model (default: base.en; use base for other languages)")
+    ap.add_argument("--engine", choices=("auto", "storyteller", "whisper"), default="auto",
+                    help="what listens to the audiobook: Storyteller's aligner (stalign), quicker and "
+                         "closer, or whisper.cpp (default: Storyteller's if it is installed)")
+    ap.add_argument("--model", help="speech model (default: quartznet15x5 or, for a language it does "
+                                    "not know, mms; with whisper.cpp base.en, or base for other languages)")
     ap.add_argument("--lang", default="en", help="language of the audio (default: en)")
-    ap.add_argument("--chunk-minutes", type=int, default=20)
+    ap.add_argument("--chunk-minutes", type=int, default=20, help="whisper.cpp only")
     args = ap.parse_args(argv)
 
+    engine = args.engine
+    if engine == "auto":
+        engine = "storyteller" if shutil.which("stalign") else "whisper"
     try:
         epub, audio = find_inputs(args.files)
-        if args.lang != "en" and args.model.endswith(".en"):
-            raise InputError("the %s model knows English only: use --model %s"
-                             % (args.model, args.model[:-3]))
-        check_tools()
-        model = model_file(args.model)
+        if engine == "whisper":
+            args.model = args.model or ("base.en" if args.lang == "en" else "base")
+            if args.lang != "en" and args.model.endswith(".en"):
+                raise InputError("the %s model knows English only: use --model %s"
+                                 % (args.model, args.model[:-3]))
+        check_tools(engine)
+        model = model_file(args.model) if engine == "whisper" else args.model or storyteller_model(args.lang)
     except InputError as e:
         ap.exit(2, "coreader-build: %s\n" % e)
 
@@ -319,19 +384,29 @@ def main(argv=None):
     outdir = args.out or os.path.dirname(os.path.abspath(epub))
     os.makedirs(outdir, exist_ok=True)
     print("book: %s\naudio: %s" % (epub, audio), file=sys.stderr)
-    words = book_words(epub_paragraphs(epub))
-    print("book: %d words" % len(words), file=sys.stderr)
-    asr = transcribe(audio, model, args.lang, os.path.join(CACHE_DIR, stem + ".asr"),
-                     args.chunk_minutes)
-    times, matched = align(words, asr)
-    pct = 100.0 * matched / max(1, len(words))
-    write_outputs(outdir, stem, words, times, {
-        "words total": len(words),
-        "words matched": "%d (%.2f%%)" % (matched, pct),
-        "audio words": len(asr),
-        "speech model": "whisper.cpp " + args.model,
-    })
-    print("%s: %d words, %.2f%% matched" % (stem, len(words), pct))
+    if engine == "storyteller":
+        try:
+            count, share = build_with_storyteller(epub, audio, args.lang, model, outdir, stem)
+        except subprocess.CalledProcessError as e:
+            ap.exit(1, "coreader-build: %s stopped with %d. Run the same command again to go on, "
+                       "or try --engine whisper.\n" % (e.cmd[0], e.returncode))
+        except ValueError as e:
+            ap.exit(1, "coreader-build: %s\n" % e)
+        print("%s: %d words, %.2f%% matched" % (stem, count, 100 * share))
+    else:
+        words = book_words(epub_paragraphs(epub))
+        print("book: %d words" % len(words), file=sys.stderr)
+        asr = transcribe(audio, model, args.lang, os.path.join(CACHE_DIR, stem + ".asr"),
+                         args.chunk_minutes)
+        times, matched = align(words, asr)
+        pct = 100.0 * matched / max(1, len(words))
+        write_outputs(outdir, stem, words, times, {
+            "words total": len(words),
+            "words matched": "%d (%.2f%%)" % (matched, pct),
+            "audio words": len(asr),
+            "speech model": "whisper.cpp " + args.model,
+        })
+        print("%s: %d words, %.2f%% matched" % (stem, len(words), pct))
     print("Copy these two files to koreader/settings/coreader/ on the Kindle:")
     for ext in (".words.txt", ".words.bin"):
         print("  " + os.path.join(outdir, stem + ext))

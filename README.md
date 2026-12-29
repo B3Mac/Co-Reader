@@ -159,22 +159,29 @@ two would both answer your taps, and move your timing files from
 They say when each word of the book is heard. Without them the audiobook plays,
 but the page does not follow. You make them once per book.
 
-**From the audiobook.** The audiobook is transcribed on your own
-computer with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and matched
-to the book's text:
+**From the audiobook.** Your own computer listens to the narrator and works out when each word of
+the EPUB is heard:
 
 ```sh
 bin/coreader-build "The Book.epub" "The Book.m4b"
 ```
 
-This needs `ffmpeg` and `whisper-cli`: `brew install whisper-cpp ffmpeg` on a Mac; for Linux and
-Windows (WSL) see [the guide](docs/GUIDE.md#3-make-the-timing-file). It writes
+The listening is done by the aligner of [Storyteller](https://storyteller-platform.dev), or by
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) if you have that instead. Storyteller's was
+several times quicker in our test, and closer: sentences start within 0.1 s. [The
+guide](docs/GUIDE.md#3-make-the-timing-file) says how to get either, in one command. It writes
 `The Book.words.txt` and `The Book.words.bin` next to the EPUB, and a report. Above 90 % of words
 found, the page follows well. Much less usually means that the EPUB and the audiobook are different
-editions. The speech model (141 MB) is downloaded once. For other languages add
-`--model base --lang de`. `tools/check_timing.py` checks the result. The format is two simple
-files, described in [AGENTS.md](AGENTS.md#the-timing-file-the-part-that-needs-care), so other
-tools can make them too.
+editions. For other languages add, for example, `--lang de`. `tools/check_timing.py` checks the
+result. The format is two simple files, described in
+[AGENTS.md](AGENTS.md#the-timing-file-the-part-that-needs-care), so other tools can make them too.
+
+**From Storyteller.** If you run Storyteller already, its finished books have the times in them.
+This takes seconds:
+
+```sh
+tools/from_storyteller.py "The Book (from Storyteller).epub" "The Book.epub" "The Book.m4b"
+```
 
 **From BookBridge.** If you already run
 [BookBridge](https://github.com/cporcellijr/bookbridge) with Audiobookshelf, its
@@ -364,11 +371,20 @@ make dist    # builds dist/immersive-reader-kindle.zip; needs gcc-arm-linux-gnue
 - `cut/m4bcut.c`: cuts a long M4B while it is being downloaded, without converting it.
 - `tools/build-ffmpeg.sh`: a 2 MB audio-only ffmpeg from a pinned version of FFmpeg's
   source.
-- `bin/coreader-build`, `tools/build_sync.py`: the timing files. `tools/check_timing.py` checks one.
+- `bin/coreader-build`, `tools/build_sync.py`: the timing files. `tools/from_storyteller.py` reads them out of an
+  EPUB with narration, `tools/check_timing.py` checks them.
 - `tools/package.py`: the zip. It can also include timing files and audiobooks for your
   own use.
 - `.github/workflows/build.yml` tests every change and builds the zip. Publishing a
   release adds the zip and FFmpeg's source to it.
+
+## Similar projects
+
+- [Storyteller](https://storyteller-platform.dev): a server that joins ebook and audiobook, with its
+  own apps for phones. Its aligner makes the timing files here.
+- [audiobook.koplugin](https://github.com/stradichenko/audiobook.koplugin): a KOReader plugin that reads
+  any book aloud with a computer voice, also on Kobo, PocketBook and Android, and plays EPUBs made by
+  Storyteller.
 
 ## Credits and licence
 
