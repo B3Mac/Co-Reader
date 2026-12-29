@@ -450,6 +450,9 @@ function Sheet:layout()
         },
     }
     self.dimen = Geom:new{ x = 0, y = 0, w = w, h = Screen:getHeight() }
+    -- known before it is painted: a tap can come first, right after a rebuild
+    local h = self.frame:getSize().h
+    self.frame.dimen = Geom:new{ x = 0, y = self.dimen.h - h, w = w, h = h }
     self[1] = BottomContainer:new{ dimen = self.dimen:copy(), self.frame }
 end
 

@@ -36,8 +36,11 @@ class PackageTest(unittest.TestCase):
         package.build(self.out)
         names = self.entries()
         plugin = "koreader/plugins/coreader.koplugin/"
+        for n in ("main.lua", "immersive_panels.lua", "LICENSE", "icons/home.svg", "icons/underline.svg"):
+            self.assertIn("koreader/plugins/immersive.koplugin/" + n, names)
         for f in ("main.lua", "_meta.lua", "coreader_player.sh", "coreader_text.lua",
                   "coreader_clock.lua", "coreader_l10n.lua", "coreader_ui.lua", "coreader_panels.lua",
+                  "coreader_sync.lua", "coreader_abs.sh", "LICENSE",
                   "icons/play.svg", "icons/exit.svg"):
             self.assertIn(plugin + f, names)
         self.assertEqual(names[plugin + "coreader_player.sh"], 0o755)
@@ -45,9 +48,9 @@ class PackageTest(unittest.TestCase):
 
     def test_library_tile(self):
         package.build(self.out)
-        self.assertEqual(self.entries()["documents/Co-Reader.sh"], 0o755)
+        self.assertEqual(self.entries()["documents/Immersive Reader.sh"], 0o755)
         with zipfile.ZipFile(self.out) as z:
-            lines = z.read("documents/Co-Reader.sh").decode().split("\n")
+            lines = z.read("documents/Immersive Reader.sh").decode().split("\n")
         self.assertEqual(lines[0], "#!/bin/sh")
         self.assertTrue(lines[3].startswith("# Icon: data:image/png;base64,iVBORw0KGgo"))
         self.assertFalse(any("@ICON@" in line or "\r" in line for line in lines))

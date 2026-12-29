@@ -5,10 +5,10 @@
 local M = {}
 
 M.bg = {
-    ["Co-Reader"] = "Co-Reader",
+    ["Immersive Reader"] = "Immersive Reader",
     ["Plays the audiobook in KOReader and turns the pages with the narrator, from word timings made with coreader-build. Kindle only."] =
         "Пуска аудиокнигата в KOReader и обръща страниците с гласа по времената на думите от coreader-build. Само за Kindle.",
-    ["Audiobook (Co-Reader)"] = "Аудиокнига (Co-Reader)",
+    ["Audiobook (Immersive Reader)"] = "Аудиокнига (Immersive Reader)",
     ["Audiobook path"] = "Път до аудиокнигата",
     ["Audiobook: back 30 seconds"] = "Аудио: назад 30 секунди",
     ["Audiobook: forward 30 seconds"] = "Аудио: напред 30 секунди",

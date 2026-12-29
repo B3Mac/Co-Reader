@@ -1,0 +1,21 @@
+#!/bin/sh
+# Name: Immersive Reader
+# Author: B3Mac
+# Icon: data:image/png;base64,@ICON@
+# DontUseFBInk
+
+# A tile in the Kindle's library that opens Immersive Reader's home screen, which lies
+# over KOReader's file browser.
+K=/mnt/us/koreader
+B=/mnt/us/Books
+[ -d "$B" ] || B=/mnt/us
+
+# On newer firmware the Kindle's status bar is a program of its own, and paints its clock over the
+# page. Newer versions of KOReader stop it themselves; for the others it is done here.
+BAR=/etc/upstart/statusbar.conf
+if [ -f "$BAR" ] && ! grep -q statusbar "$K/koreader.sh"; then
+    trap 'start statusbar >/dev/null 2>&1' EXIT
+    trap 'exit 1' HUP INT TERM
+    stop statusbar >/dev/null 2>&1
+fi
+"$K/koreader.sh" --kual --asap "$B"

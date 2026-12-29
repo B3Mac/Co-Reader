@@ -47,17 +47,25 @@ local stubs = {
     ["ui/event"] = { new = function(_, name, arg) return { name = name, arg = arg } end },
     ["ui/geometry"] = {
         boundingBox = function(boxes)
-            return { boxes = boxes, combine = function(self) return self end }
+            local top, bottom = math.huge, 0
+            for _, b in ipairs(boxes) do
+                top = math.min(top, b.y or 0)
+                bottom = math.max(bottom, (b.y or 0) + (b.h or 0))
+            end
+            local box = { boxes = boxes, y = top, h = bottom - top, combine = function(self) return self end }
+            function box:copy() local c = {}; for k, v in pairs(self) do c[k] = v end; return c end
+            return box
         end,
     },
+    ["ui/size"] = { line = { thick = 5 } },
     ["ui/widget/infomessage"] = { new = function(_, o) return o end },
     ["ui/widget/inputdialog"] = { new = function(_, o) return o end },
     ["ui/uimanager"] = {
         show = function(_, w) shown[#shown + 1] = w.text end,
-        scheduleIn = function() scheduled = scheduled + 1 end,
+        scheduleIn = function(_, _s, f) scheduled = scheduled + 1; _G.last_scheduled = f end,
         nextTick = function(_, f) f() end,
         unschedule = function() end,
-        setDirty = function(_, _w, mode) refreshes[#refreshes + 1] = mode end,
+        setDirty = function(_, _w, mode, region) refreshes[#refreshes + 1] = mode; _G.last_region = region end,
         broadcastEvent = function(_, e) events[#events + 1] = e.name end,
         close = function() end,
     },
@@ -66,6 +74,7 @@ local stubs = {
     ["logger"] = { dbg = function() end, info = function() end, warn = function(...) io.stderr:write("warn ", table.concat({ ... }, " "), "\n") end },
     ["ui/time"] = { now = function() return os.time() end, to_s = function(t) return t end },
     ["libs/libkoreader-lfs"] = {
+        mkdir = function() end,
         attributes = function(p)
             local rc = os.execute("test -f '" .. p .. "'")
             return (rc == 0 or rc == true) and "file" or nil
@@ -81,14 +90,27 @@ local stubs = {
     ["ffi/blitbuffer"] = { COLOR_BLACK = "black" },
     -- the panels draw with KOReader's own widgets: here only that they open
     ["coreader_ui"] = {},
+    ["luasettings"] = { open = function(_, path)
+        return {
+            readSetting = function() return (_G.kept_places or {})[path] end,
+            saveSetting = function(_, _k, v) _G.kept_places = _G.kept_places or {}; _G.kept_places[path] = v end,
+            flush = function() end,
+        }
+    end },
     ["coreader_panels"] = {
         openPlayer = function(p)
             _G.opened = (_G.opened or 0) + 1
             p.player_sheet = { rebuild = function() end, close = function() p.player_sheet = nil end }
             return p.player_sheet
         end,
-        openQuick = function() return {} end,
+        HEADPHONES = 4, EXIT = 5,
+        openQuick = function(p)
+            _G.quick_opened = (_G.quick_opened or 0) + 1
+            return { rebuild = function() _G.quick_drawn = (_G.quick_drawn or 0) + 1 end, close = function() p.quick_sheet = nil end }
+        end,
         playerTitle = function() return "" end,
+        shown = function() return "" end,
+        syncText = function() return "" end,
     },
 }
 for name, mod in pairs(stubs) do package.loaded[name] = mod end
@@ -114,7 +136,7 @@ local doc = {
     getNextVisibleWordStart = function(_, xp) local i = idx(xp) + 1; return i <= #WORDS and ("w" .. i) or nil end,
     getNextVisibleWordEnd = function(_, xp) return "e" .. idx(xp) end,
     isXPointerInCurrentPage = function(_, xp) return pageOf(idx(xp)) == current end,
-    getScreenBoxesFromPositions = function(_, a, b) return { { from = idx(a), to = idx(b) } } end,
+    getScreenBoxesFromPositions = function(_, a, b) return { { from = idx(a), to = idx(b), x = 10, y = 100, w = 300, h = 40 } } end,
     compareXPointers = function(_, a, b)
         local d = idx(b) - idx(a)
         return d > 0 and 1 or (d < 0 and -1 or 0)
@@ -122,14 +144,12 @@ local doc = {
 }
 
 local drawn = {}
+local screen = { paintRect = function(_, x, y, w, h, color) drawn[#drawn + 1] = { x = x, y = y, w = w, h = h, color = color } end }
 local view = {
     highlight = { temp = {} },
     view_modules = {},
     registerViewModule = function(self, name, m) m.view = self; m.ui = self.ui; self.view_modules[name] = m end,
     pageToScreenTransform = function(_, _page, box) return box end,
-    drawHighlightRect = function(_, _bb, _x, _y, rect, drawer, color)
-        drawn[#drawn + 1] = { rect = rect, drawer = drawer, color = color }
-    end,
 }
 local ui = {
     document = doc,
@@ -169,6 +189,7 @@ local headphones_answer = "connected\n"
 CoReader.askPlayer = function(_, cmd)
     if cmd == "radios" then return radios_answer end
     if cmd == "headphones" then return headphones_answer end
+    if cmd == "btlist" then return _G.bt_answer or "state 0\n" end
     return ""
 end
 
@@ -181,7 +202,7 @@ local items = menu.coreader.sub_item_table
 local labels = {}
 for i, item in ipairs(items) do labels[i] = item.text or item.text_func() end
 check("menu items", table.concat(labels, "|") == table.concat({
-    "Player", "Play / pause", "Stop", "Back 30 seconds", "Forward 30 seconds", "Speed (voice pitch kept)",
+    "Player", "Audiobookshelf", "Play / pause", "Stop", "Back 30 seconds", "Forward 30 seconds", "Speed (voice pitch kept)",
     "Follow the text", "Mark the sentence being read", "Wi-Fi (Bluetooth stays on)",
     "Show Wi-Fi and Bluetooth in the top status bar", "Audiobook path",
 }, "|"), table.concat(labels, "|"))
@@ -222,19 +243,41 @@ local layer = view.view_modules.coreader_mark
 check("mark layer registered", layer ~= nil)
 check("underline does not use the grey selection", next(view.highlight.temp) == nil)
 drawn = {}
-layer:paintTo({}, 0, 0)
-local marked = drawn[1] and drawn[1].rect
+layer:paintTo(screen, 0, 0)
+local marked = layer.boxes and layer.boxes[1]
 -- the sentence is words 19..24; this page ends at word 20
 check("sentence of word 20 underlined on its page", marked and marked.from == 19 and marked.to == 20,
     marked and (marked.from .. ".." .. marked.to))
-check("underline drawn black", drawn[1] and drawn[1].drawer == "underscore" and drawn[1].color == "black")
+check("underline drawn black, under the text", #drawn == 1 and drawn[1].color == "black" and drawn[1].x == 10 and drawn[1].w == 300
+    and drawn[1].y == 139 and drawn[1].h == 5)
 check("underline refreshed black-and-white", refreshes[#refreshes] == "fast", refreshes[#refreshes])
+local function wholeLine() -- what was last refreshed holds all of the line as painted now
+    drawn = {}
+    layer:paintTo(screen, 0, 0)
+    local r, d = _G.last_region, drawn[1]
+    return r.y <= d.y and r.y + r.h >= d.y + d.h
+end
+check("the last line's underline is refreshed whole", wholeLine())
+
+-- three thicknesses, changed while the mark is on the page
+check("normal is the default", plugin.mark_weight == "normal")
+plugin:setMarkWeight("bold")
+check("bold: twice as thick, at once", wholeLine() and drawn[1].h == 10 and drawn[1].y == 139 and refreshes[#refreshes] == "fast")
+check("thickness saved", settings.coreader_mark_weight == "bold")
+plugin:setMarkWeight("faint")
+check("faint: half, and still black", wholeLine() and drawn[1].h == 2 and drawn[1].color == "black")
+check("what is left of the bold line is refreshed too", _G.last_region.y + _G.last_region.h >= 139 + 10)
+check("next time only the thin line", plugin.marked.box.h == 42, plugin.marked.box.h)
+plugin:setMarkWeight("huge")
+check("only the three", plugin.mark_weight == "faint" and settings.coreader_mark_weight == "faint")
+plugin:setMarkWeight("normal")
+check("back to normal", wholeLine() and drawn[1].h == 5 and plugin.marked.box.h == 45)
 check("in sync on same page", plugin:step() == "In sync (page 2)")
 
 -- the layer draws nothing on another page
 current = 3
 drawn = {}
-layer:paintTo({}, 0, 0)
+layer:paintTo(screen, 0, 0)
 check("no underline on another page", #drawn == 0)
 current = 2
 
@@ -255,8 +298,11 @@ check("grey mark cleared", next(view.highlight.temp) == nil)
 style_menu[3].callback()
 check("mark off", settings.coreader_mark_style == "off" and plugin:step() == "In sync (page 2)"
     and next(view.highlight.temp) == nil and layer.boxes == nil)
-style_menu[1].callback()
+plugin:setMarkWeight("bold")
+check("a thickness chosen while the mark is off turns the underline on", settings.coreader_mark_style == "underline" and plugin.mark_style == "underline")
+plugin:setMarkWeight("normal")
 plugin:step()
+check("and it is back on the page", layer.boxes ~= nil)
 
 -- play/pause from the headphones
 plugin:onBluetoothLine("BTavrcpCommand 0")
@@ -269,6 +315,7 @@ playerState("stopped", "0 1.0", 0)
 write(TMP .. "/book.m4b", "x")
 settings["coreader_audio_Made Up"] = TMP .. "/book.m4b"
 current = 3
+plugin.place = nil
 msg = plugin:onPlayPause()
 check("play from page start", calls[#calls] == "play " .. TMP .. "/book.m4b 21.00 1.00 Made Up 900 new", calls[#calls])
 check("play message", msg == "Playing from 0:00:21", msg)
@@ -322,6 +369,7 @@ check("resume after the last word", calls[#calls] == "play " .. TMP .. "/book.m4
 current = 3
 playerState("paused", "30 1.0", 10 + 1.15, "Another Book")
 check("audio of another book is not this book's position", plugin:audioSeconds() == nil)
+plugin.place = nil
 plugin:onPlayPause()
 check("play over another book's paused audio starts at this page",
     calls[#calls] == "play " .. TMP .. "/book.m4b 21.00 1.00 Made Up 900 new", calls[#calls])
@@ -330,6 +378,7 @@ headphones_answer = "not connected\n"
 write("/tmp/coreader/start", "")
 current = 3
 calls = {}
+plugin.place = nil
 plugin:onPlayPause()
 check("resume without a position plays from the page", calls[#calls] == "play " .. TMP .. "/book.m4b 21.00 1.00 Made Up 900 new",
     calls[#calls])
@@ -360,7 +409,8 @@ plugin:tick()
 write("/tmp/coreader/status", "error\n")
 write("/tmp/coreader/error", "no_headphones\n")
 plugin:tick()
-check("no headphones error shown", shown[#shown] == "The headphones are not connected", shown[#shown])
+check("no headphones: said in their tab", plugin.bt_note == "The headphones are not connected" and _G.quick_opened == 1)
+plugin:onCloseConfigMenu(); plugin.quick_tab, plugin.bt_note = nil, nil
 
 -- the mark goes when the audiobook ends
 current = 2
@@ -394,6 +444,13 @@ check("middle tap pauses and opens the player", asked[#asked] == "pause" and _G.
 plugin:closePlayer()
 playerState("paused", "0 1.0", 20 + 1.15)
 calls = {}
+do  -- sync never opens the player
+    local before, real = _G.opened, plugin.syncer
+    plugin.player_sheet, plugin.syncer = nil, { there = 4000, status = "ask" }
+    plugin:syncChanged()
+    check("sync stays in the background", _G.opened == before and plugin.player_sheet == nil)
+    plugin.syncer = real
+end
 plugin:showPlayer()
 plugin:panelPlayPause()
 check("Play goes on from the sentence, with a new timer", calls[#calls]:match(" 18%.70 1%.00 Made Up 900 new$") ~= nil, calls[#calls])
@@ -415,6 +472,106 @@ plugin.has_audio = false
 check("without an audiobook the tap turns the page", zone.handler() == false)
 plugin.has_audio = nil
 plugin.askPlayer = old_ask
+
+------------------------------------------------------------------ the place
+playerState("stopped", "0 1.0", 0)
+plugin.player_sheet, plugin.quick_sheet, plugin.waiting, plugin.starting = nil, nil, nil, nil
+-- the page shown and when its words are heard
+local t2, t2b = plugin:pageTimes(2)
+local t3 = plugin:pageTimes(3)
+check("page times", t2 and t2b >= t2 and t3 > t2b, tostring(t2) .. " " .. tostring(t2b) .. " " .. tostring(t3))
+-- reading on without the audio moves the place, once the page has been read a while
+plugin.place, plugin.read_row, plugin.read_page = { t = t2, from = "audio" }, nil, nil
+current = 3
+plugin:onPageUpdate(3)
+check("not at once", plugin.place.t == t2)
+_G.last_scheduled()
+check("after a while the place is the page read", plugin.place.t == t3 and plugin.place.from == "page", plugin.place.t)
+calls = {}
+plugin:onPlayPause()
+check("and Play goes on from there", calls[#calls]:match("^play %S+ " .. string.format("%.2f", t3):gsub("%.", "%%.") .. " ") ~= nil, calls[#calls])
+-- leafed past: nothing
+plugin.place = { t = t2, from = "audio" }
+plugin:onPageUpdate(3); local first = _G.last_scheduled
+plugin:onPageUpdate(4); first()
+check("a page only passed does not count", plugin.place.t == t2)
+-- back again, or far away: only after several pages in a row
+plugin.place, plugin.read_row, plugin.read_page = { t = 100000, from = "audio" }, nil, nil
+plugin:pageRead(2); plugin:pageRead(3)
+check("a look elsewhere does not count", plugin.place.t == 100000)
+plugin:pageRead(4)
+check("reading on there does", plugin.place.from == "page" and plugin.place.t < 100000)
+-- on the page of the place already
+plugin.place = { t = t2 + 0.1, from = "abs" }
+plugin:pageRead(2)
+check("the place on this page stays exact", plugin.place.t == t2 + 0.1 and plugin.place.from == "abs")
+-- a paused stream is of the old place
+playerState("paused", "0 1.0", t2 + 1.15)
+plugin.place = { t = t2, from = "audio" }
+calls = {}; plugin:pageRead(3)
+check("reading on takes the paused audio away", calls[#calls] == "stop", calls[#calls])
+playerState("stopped", "0 1.0", 0)
+
+-- with Audiobookshelf: Play asks it first
+local answer, asked
+plugin.syncer = {
+    state = {}, moved = function(self, t) self.state.here = t end, soon = function() end, tick = function() end,
+    worthAsking = function() return true end, sendOff = function() _G.sent_off = true end, close = function() end,
+    check = function(_, f) asked = (asked or 0) + 1; answer = f end,
+}
+plugin.place = { t = t2, from = "audio" }
+calls = {}; plugin:onPlayPause()
+check("Play waits for the answer", asked == 1 and #calls == 0)
+plugin.place = { t = t3, from = "abs" }        -- it said: over there
+answer("adopt")
+check("then plays from where it says", #calls == 1 and calls[1]:match("^play ") ~= nil, calls[1])
+calls = {}; plugin:onPlayPause(); plugin:onPlayPause()
+check("a second press does not wait", #calls == 1 and calls[1]:match("^play ") ~= nil, #calls)
+answer("adopt"); check("and the late answer starts nothing", #calls == 1, #calls)
+calls = {}; plugin:onPlayPause(); local waited = _G.last_scheduled
+_G.opened = 0; answer("ask")
+check("a question: no audio, the player opens", #calls == 0 and _G.opened == 1)
+waited(); check("nor after the wait", #calls == 0)
+plugin:closePlayer()
+calls = {}; plugin:onPlayPause(); _G.last_scheduled()
+check("no answer in time: plays anyway", #calls == 1, #calls)
+plugin.syncer.status = "offline"; plugin.syncer.worthAsking = function() return false end
+calls = {}; asked = 0; plugin:onPlayPause()
+check("offline: plays at once", #calls == 1 and asked == 0)
+-- going to sleep and closing send the place off
+_G.sent_off = nil; plugin:onSuspend(); check("sent when the Kindle sleeps", _G.sent_off)
+plugin.asleep = nil
+plugin.syncer, plugin.place = nil, nil
+
+-- the headphones tab
+local MINE, NEW = "AA:BB:CC:6A:37:11", "11:22:33:44:55:66"
+_G.bt_answer = "state 2\npaired " .. MINE .. " connected My Buds 3\nfound " .. NEW .. " - New Ones\nfound 11:22:33:44:55:77 - ?\n"
+local bt = plugin:btRead()
+check("devices read", bt.on and #bt.paired == 1 and bt.paired[1].name == "My Buds 3" and bt.paired[1].connected
+    and #bt.found == 1 and bt.found[1].name == "New Ones" and not bt.found[1].connected)
+playerState("stopped", "0 1.0", 0)
+calls = {}; plugin:btTap(bt.paired[1])
+check("tap: disconnect", calls[1] == "btdisconnect " .. MINE and plugin.bt_busy.text == "Disconnecting…", calls[1])
+calls = {}; plugin:btTap(bt.found[1]); check("one thing at a time", #calls == 0)
+_G.bt_answer = "state 1\npaired " .. MINE .. " - My Buds 3\n"
+bt = plugin:btRead(); check("and done", plugin.bt_busy == nil and not bt.paired[1].connected)
+calls = {}; plugin:btTap(bt.paired[1]); check("tap: connect", calls[1] == "btconnect " .. MINE and plugin.bt_busy, calls[1])
+plugin.bt_busy.till = 0; plugin:btRead(); check("patience ends", plugin.bt_busy == nil)
+calls = {}; plugin:btTap({ addr = NEW, name = "New Ones", new = true }); check("tap: pair", calls[1] == "btpair " .. NEW, calls[1])
+plugin.bt_busy = nil
+calls = {}; plugin:btScan(); plugin:btScan(); check("looking once", #calls == 1 and calls[1] == "btscan 1" and plugin:btScanning())
+calls = {}; plugin:btSwitch(false); check("off", calls[1] == "btoff" and not plugin:btScanning(), calls[1])
+_G.bt_answer = "state 0\n"; plugin:btRead(); check("off is seen", plugin.bt_busy == nil)
+-- the headphones go while it plays: the book waits
+playerState("playing", "0 1.0", 5); calls = {}
+plugin:onBluetoothLine("BTstateChanged 2 "); check("connected: nothing to do", #calls == 0)
+plugin:onBluetoothLine("BTstateChanged 1 "); check("disconnected: paused", calls[1] == "pause", calls[1])
+playerState("stopped", "0 1.0", 0); calls = {}
+plugin:onBluetoothLine("BTstateChanged 0 "); check("not playing: nothing to do", #calls == 0)
+-- Play without headphones leads to the tab
+write("/tmp/coreader/error", "no_headphones\n"); _G.quick_opened = 0
+plugin:onPlayerStatus("error"); check("no headphones: the tab opens", _G.quick_opened == 1 and plugin.quick_tab == 4 and plugin.bt_note ~= nil)
+plugin:onCloseConfigMenu(); plugin.quick_tab, plugin.bt_note = nil, nil
 
 -- a book without data, and data copied in while it is open
 doc.file = "/mnt/us/documents/Other.epub"

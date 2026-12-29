@@ -1,0 +1,153 @@
+# For AI assistants
+
+This file is for an AI agent (Claude Code, Cursor, Codex, …) that somebody points at this repository
+to get the app running, make timing files, or change the code. People: [docs/GUIDE.md](docs/GUIDE.md)
+says the same in steps.
+
+## What this is
+
+Two KOReader plugins and two small ARM programs that make a jailbroken Kindle play an audiobook and
+underline the sentence being read. Everything runs on the Kindle. The work *before* that, making the
+timing file, runs on the user's computer.
+
+```
+EPUB + audiobook ──(computer, once per book)──▶ NAME.words.txt + NAME.words.bin
+                                                        │
+NAME.epub, NAME.m4b, NAME.words.* ──(USB or SSH)──▶ Kindle ──▶ KOReader + these plugins
+```
+
+## Rules that protect the user
+
+1. **Never set the Kindle's own volume** (`lipc-set-prop com.lab126.audiomgrd speakerVolume`). It is
+   set in steps of 10 % and read in percent, and goes 24 dB above full level: "25" gives 80 %. That
+   hurts ears. Volume goes through `coreader_player.sh volume 0-100` only.
+2. **Never start, unpause or raise sound while the headphones may be on.** Ask first. Tell the user
+   to take them off for the very first Play.
+3. **Do not install while audio plays** (`cat /tmp/coreader/status` says `playing`), and restart
+   KOReader afterwards. Move what you replace out of the way instead of deleting it.
+4. Audiobookshelf passwords and keys: the user types them on the Kindle. Do not ask for them.
+5. Do not remove copy protection, and do not jailbreak for the user: point to kindlemodding.org.
+
+## What only the user can do
+
+Jailbreak and install KOReader, supply EPUB and audiobook (no DRM, same edition), plug in the cable
+or give SSH access, pair headphones, sign in to Audiobookshelf. Ask for: the Kindle's model and
+firmware, both files, whether the Kindle is reached by USB or SSH, the book's language.
+
+## Build and test
+
+```sh
+make test    # luajit ffmpeg gcc, gawk or busybox, python3
+make dist    # also gcc-arm-linux-gnueabihf libc6-dev-armhf-cross git make xz; writes dist/immersive-reader-kindle.zip
+```
+
+Debian or Ubuntu: `sudo apt-get install -y git make gcc xz-utils luajit ffmpeg gawk busybox python3
+gcc-arm-linux-gnueabihf libc6-dev-armhf-cross`. There is no cross build on macOS: use a Linux
+container, the zip from Releases, or the artifact of the "build" workflow. `make dist` clones a
+pinned FFmpeg and takes a few minutes the first time.
+
+The zip is unpacked at the top of the Kindle's storage (`/mnt/us` over SSH, the drive's root over
+USB). Nothing else has to be configured.
+
+## The timing file: the part that needs care
+
+Without it the audio plays but nothing is underlined. Per book there are two files:
+
+| File | Format |
+|---|---|
+| `NAME.words.txt` | UTF-8, one word per line, `\n`. The words of the book **in reading order**, as printed, with their punctuation |
+| `NAME.words.bin` | one **little-endian uint32 per line** of the other file: **milliseconds** from the start of the audiobook at which that word is heard |
+
+Rules: as many numbers as lines; times never decrease; no empty lines; no spaces inside a line; the
+whole audiobook is one time line, also when it is cut into parts. A word that is not in the audio
+takes the time of the word before it.
+
+How the plugin uses them (`coreader_text.lua`, `main.lua`): it joins all words, keeps only ASCII
+letters and digits in lower case, does the same with the text of the page on the screen, and finds
+the page in the book by that. So the words must come from **the same EPUB** that is on the Kindle.
+A sentence ends at a word that ends in `.`, `!`, `?` or `…`, closing quotes and brackets aside, so
+**keep the punctuation**: without it nothing is split into sentences.
+
+**Make them** with the tool here (needs `ffmpeg`, `ffprobe`, and `whisper-cli` from whisper.cpp):
+
+```sh
+bin/coreader-build "NAME.epub" "NAME.m4b"                          # English
+bin/coreader-build "NAME.epub" "NAME.m4b" --model base --lang de   # another language
+```
+
+- `whisper-cli`: `brew install whisper-cpp` on macOS. On Linux build it from source, the command is
+  in [docs/GUIDE.md](docs/GUIDE.md#3-make-the-timing-file), step a.
+- The first run downloads the model (141 MB) from huggingface.co. Without access to it, put
+  `ggml-base.en.bin` into `~/.cache/coreader/` (macOS: `~/Library/Caches/coreader/`) by hand.
+- It works in chunks of 20 minutes and keeps each, so it can be stopped and run again. For a long
+  book run it in the background and look at its output; it prints a line per chunk.
+- The last line has the share of words matched. Above 90 % is good. If it is low, read the first
+  lines of the chunk JSON in the cache folder: wrong language, another edition, or an abridged book.
+
+**Check them** before copying:
+
+```sh
+tools/check_timing.py "NAME.words.txt" "NAME.epub" --at 600
+```
+
+It ends with 0 if the files are sound, and prints the words heard at that second. Compare that with
+the audio: `ffmpeg -ss 600 -t 10 -i NAME.m4b /tmp/ten-seconds.wav`.
+
+**Other sources.** Anything that gives a time per word will do (BookBridge: `tools/from_bookbridge.py`;
+WhisperX, Montreal Forced Aligner, EPUB 3 media overlays). Take the words with
+`build_sync.book_words(build_sync.epub_paragraphs(epub))`, a time for each with
+`build_sync.align(words, [(spoken, start, end), …])`, and write both files with
+`build_sync.write_outputs(folder, NAME, words, times, {})`.
+
+## Where files go on the Kindle
+
+`NAME` is the EPUB's file name without `.epub`, and is the same everywhere. It is the only thing that
+ties the files together.
+
+| What | Path |
+|---|---|
+| Book | `/mnt/us/Books/NAME.epub` (the library shows this folder) |
+| Audiobook | `NAME.m4b` (m4a, mp3, ogg, opus) in `/mnt/us/audiobooks/`, or anywhere up to four levels deep in `/mnt/us` |
+| Long audiobook, in parts | `/mnt/us/audiobooks/NAME/` with `NAME.ffconcat`, `p000.m4a`, … from `tools/split-audio.sh`. `p000` must be there |
+| Timing | `/mnt/us/koreader/settings/coreader/NAME.words.txt` and `.bin` |
+| Audiobookshelf | `/mnt/us/koreader/settings/coreader/audiobookshelf.txt`, written by signing in |
+
+Over about 10 hours, cut the audiobook: the Kindle runs out of memory on the index of a longer file.
+The storage is FAT: no `: ? * " < > |` in names, no symlinks, no permissions.
+
+## Is it working?
+
+Over SSH, if there is any (USB has no such view):
+
+```sh
+cat /tmp/coreader/status /tmp/coreader/error; tail -40 /mnt/us/koreader/crash.log
+```
+
+| Sign | Meaning |
+|---|---|
+| `error` is `ffmpeg_missing`, `audio_missing`, `part_missing`, `no_headphones`, `no_volume`, `no_sound` | what it says; the list is at the top of `coreader_player.sh` |
+| Plays, no underline | timing files missing or named otherwise; run the check above with the EPUB **from the Kindle** |
+| Underline early or late by the same amount everywhere | the timing was made from another audio file |
+| Clock of the Kindle over the page | opened from KUAL, not from the tile |
+
+The tile's script is `documents/Immersive Reader.sh`. KOReader loads plugins at start only.
+
+## The code
+
+| Path | What |
+|---|---|
+| `plugin/coreader.koplugin/main.lua` | finds the word being heard, its page, draws the underline, talks to the player |
+| `…/coreader_text.lua`, `coreader_clock.lua` | matching text and time, plain Lua, no KOReader |
+| `…/coreader_player.sh` | the sound: ffmpeg → `pcmgain` → the Kindle's GStreamer. busybox `ash`: no bashisms |
+| `…/coreader_abs.sh`, `coreader_sync.lua` | Audiobookshelf: requests, and which place wins |
+| `plugin/immersive.koplugin/` | home, library, settings, panels. `folyux_*` is from Folyux, see `ORIGIN.md` |
+| `gain/pcmgain.c` | volume and equalizer; can only make sound quieter |
+| `launcher/` | the tile |
+| `tools/`, `bin/` | timing files, cutting audio, the zip |
+
+Working on it: made for KOReader v2025.08, Lua 5.1 (LuaJIT). State shared between script and plugin
+is in `/tmp/coreader/`. The screen is e-ink: ask only for the region that changed to be refreshed,
+and for all of it. `make test` has to pass; add a test for what you change.
+
+Licences: `plugin/immersive.koplugin/` is AGPL-3.0 (from [Folyux](https://github.com/LuffyxChan/folyux)),
+the rest MIT. Keep the credits.

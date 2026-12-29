@@ -5,6 +5,6 @@ local dir = debug.getinfo(1, "S").source:match("^@(.*/)") or "./"
 local _ = dofile(dir .. "coreader_l10n.lua").translator(gettext.current_lang, gettext)
 
 return {
-    fullname = _("Co-Reader"),
+    fullname = _("Immersive Reader"),
     description = _("Plays the audiobook in KOReader and turns the pages with the narrator, from word timings made with coreader-build. Kindle only."),
 }

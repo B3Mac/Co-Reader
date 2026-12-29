@@ -10,15 +10,16 @@ named like the book (m4b, m4a, mp3, ogg, opus) next to it is taken.
 The audiobook is transcribed with whisper.cpp (whisper-cli, word timestamps),
 the transcript is aligned to the book's words, and every book word gets the
 time of its matched spoken word (unmatched words take the time of the word
-before). Needs whisper-cli and ffmpeg: brew install whisper-cpp ffmpeg.
-The speech model is downloaded once into ~/Library/Caches/coreader.
+before). Needs whisper-cli and ffmpeg, see docs/GUIDE.md for how to get them.
+The speech model is downloaded once into the cache folder: ~/Library/Caches/coreader
+on a Mac, ~/.cache/coreader elsewhere.
 
 Output in OUT_DIR (default: the EPUB's folder), named after the book, which is
 what the plugin looks for:
     NAME.words.txt    the book's words, one per line, as in the book
     NAME.words.bin    one little-endian uint32 per line: milliseconds into the audio
     NAME.report.txt   how much of the book matched the audio
-The transcript is cached per chunk in ~/Library/Caches/coreader/NAME.asr, so a
+The transcript is kept in the cache folder too, in NAME.asr, chunk by chunk, so a
 stopped run goes on where it stopped.
 
 Copy NAME.words.txt and NAME.words.bin to koreader/settings/coreader/ on the
@@ -194,7 +195,9 @@ def parse_whisper_json(data, offset):
 
 
 # ---------- setup ----------
-CACHE_DIR = os.path.expanduser("~/Library/Caches/coreader")
+CACHE_DIR = os.path.join(
+    os.path.expanduser("~/Library/Caches") if sys.platform == "darwin"
+    else os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "coreader")
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-%s.bin"
 AUDIO_EXT = (".m4b", ".m4a", ".mp3", ".ogg", ".opus")
 
@@ -225,8 +228,9 @@ def find_inputs(paths):
 def check_tools():
     missing = [t for t in ("whisper-cli", "ffmpeg", "ffprobe") if not shutil.which(t)]
     if missing:
-        raise InputError("%s not found: install with  brew install whisper-cpp ffmpeg"
-                         % ", ".join(missing))
+        how = ("install with  brew install whisper-cpp ffmpeg" if sys.platform == "darwin"
+               else "see step 3 of docs/GUIDE.md")
+        raise InputError("%s not found: %s" % (", ".join(missing), how))
 
 
 def model_file(name):

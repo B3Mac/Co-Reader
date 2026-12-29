@@ -16,6 +16,8 @@ local Event = require("ui/event")
 local Geom = require("ui/geometry")
 local InfoMessage = require("ui/widget/infomessage")
 local InputDialog = require("ui/widget/inputdialog")
+local LuaSettings = require("luasettings")
+local Size = require("ui/size")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local gettext = require("gettext")
@@ -27,7 +29,16 @@ local T = require("ffi/util").template
 local clock = require("coreader_clock")
 local text = require("coreader_text")
 local ui_parts = require("coreader_ui")
-local panels = require("coreader_panels")
+local sound = require("coreader_sound")
+-- The panels: those of immersive.koplugin where that is installed. It is loaded
+-- after this plugin, so they are only looked for when first needed.
+local panels = setmetatable({}, { __index = function(this, key)
+    local found, shell = pcall(require, "immersive_panels")
+    local use = found and shell or require("coreader_panels")
+    for k, v in pairs(use) do rawset(this, k, v) end
+    return use[key]
+end })
+local sync = require("coreader_sync")
 local _ = require("coreader_l10n").translator(gettext.current_lang, gettext)
 
 local BASE = "/tmp/coreader/"   -- the player's state, see coreader_player.sh
@@ -38,6 +49,11 @@ local PROBE_LEN = 40             -- letters taken from a page to find it in the 
 local MIN_PROBE = 12             -- fewer letters than this cannot place a page
 local PROBE_OFFSETS = { 0, 20, 60, 120, 240 }
 local MAX_PAGE_WORDS = 600       -- bound when walking the words of a page
+local READ_DWELL = 12            -- seconds on a page before it counts as being read
+local READ_AHEAD = 600           -- seconds of audio: reading on this far is simply reading on
+local READ_PAGES = 3             -- pages read in a row that make a place elsewhere the new one
+local SYNC_WAIT = 4              -- seconds Play waits for Audiobookshelf
+local WAKE_WAIT = 10             -- the same just after waking, when Wi-Fi is still coming back
 local BUTTON_POLL = 0.5          -- seconds between reads of the Bluetooth event file
 local BUTTON_DEBOUNCE = 0.8      -- seconds: one press can arrive twice
 local RADIO_POLL = 20            -- seconds between Wi-Fi/Bluetooth state reads
@@ -57,6 +73,12 @@ local MARK_STYLES = {
     off = {},
 }
 local DEFAULT_MARK_STYLE = "underline"
+-- how thick the underline is, in pixels; always black, as grey would not come out clean (see above)
+local MARK_WEIGHTS = {
+    faint = math.max(1, math.floor(Size.line.thick / 2)),
+    normal = Size.line.thick,
+    bold = Size.line.thick * 2,
+}
 local SPEEDS = { 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0 }
 -- AVRCP play and pause as the Kindle's btfd reports them; both toggle, as the
 -- headphones only know that a tap means "play/pause"
@@ -68,7 +90,9 @@ local PLAYER_ERRORS = {
     audio_missing = _("The audiobook file is missing"),
     no_gstreamer = _("This Kindle has no GStreamer player (gst-launch)"),
     no_headphones = _("The headphones are not connected"),
+    part_missing = "This part of the audiobook is not on the Kindle",
     no_volume = "The volume control does not work, so nothing was played",
+    no_sound = "No sound came out. Tap Play to try again",
     ffmpeg_failed = _("The audiobook stopped with an error"),
 }
 
@@ -85,12 +109,12 @@ function MarkLayer:set(page, boxes)
     self.page, self.boxes = page, boxes
 end
 
-function MarkLayer:paintTo(bb, x, y)
+function MarkLayer:paintTo(bb)
     if not self.boxes or self.ui:getCurrentPage() ~= self.page then return end
     for _i, box in ipairs(self.boxes) do
         local rect = self.view:pageToScreenTransform(self.page, box)
         if rect then
-            self.view:drawHighlightRect(bb, x, y, rect, "underscore", Blitbuffer.COLOR_BLACK)
+            bb:paintRect(rect.x, rect.y + rect.h - 1, rect.w, self.thick, Blitbuffer.COLOR_BLACK)
         end
     end
 end
@@ -119,6 +143,9 @@ local CoReader = WidgetContainer:extend{
     name = "coreader",
     is_doc_only = true,
 }
+for name, f in pairs(sound) do
+    if type(f) == "function" and name ~= "new" then CoReader[name] = f end
+end
 
 function CoReader:init()
     -- the player needs the Kindle's lipc and GStreamer; following needs a
@@ -133,13 +160,20 @@ function CoReader:init()
     self.follow = G_reader_settings:nilOrTrue("coreader_follow")
     self.mark_style = G_reader_settings:readSetting("coreader_mark_style")
     if not MARK_STYLES[self.mark_style] then self.mark_style = DEFAULT_MARK_STYLE end
-    self.mark_layer = setmetatable({}, MarkLayer)
+    -- KOReader opens the book anew by itself after a change of font or margins: not the listener's doing
+    self.reloaded = self.ui.reloading
+    self.mark_weight = G_reader_settings:readSetting("coreader_mark_weight")
+    if not MARK_WEIGHTS[self.mark_weight] then self.mark_weight = "normal" end
+    self.mark_layer = setmetatable({ thick = MARK_WEIGHTS[self.mark_weight] }, MarkLayer)
     self.view:registerViewModule("coreader_mark", self.mark_layer)
     self.show_radios = G_reader_settings:nilOrTrue("coreader_show_radios")
-    self.speed = tonumber(G_reader_settings:readSetting("coreader_speed")) or 1.0
+    -- those who come from aloudsync keep their speed and paths
+    self.speed = tonumber(G_reader_settings:readSetting("coreader_speed")
+        or G_reader_settings:readSetting("aloudsync_speed")) or 1.0
     self.audio_path = nil
     -- a state left from before this document was opened is not news
     self.last_status = self:status()
+    self:openPlace()
     self:resetLayout()
     self:onDispatcherRegisterActions()
     -- "Play from here" in the popup shown for selected text; the key sorts it
@@ -174,30 +208,9 @@ function CoReader:init()
     self:pollRadios()
 end
 
--- the shell command line for a player command, every argument quoted
-function CoReader:playerCommand(...)
-    local args = { "sh", shq(self.player) }
-    for _i, a in ipairs({ ... }) do args[#args + 1] = shq(a) end
-    return table.concat(args, " ")
-end
-
--- run a player command in the background
-function CoReader:runPlayer(...)
-    os.execute(self:playerCommand(...) .. " >/dev/null 2>&1 &")
-end
-
--- run a player command and return what it prints
-function CoReader:askPlayer(...)
-    local f = io.popen(self:playerCommand(...) .. " 2>/dev/null")
-    if not f then return "" end
-    local out = f:read("*a") or ""
-    f:close()
-    return out
-end
-
 ------------------------------------------------------------------ the bottom menu
 
--- A swipe up shows three tabs (orientation, light, volume) in place of
+-- A swipe up shows five tabs (orientation, light, volume, headphones, exit) in place of
 -- KOReader's own bottom menu; that one stays in the top menu, under the
 -- document settings tab.
 function CoReader:replaceBottomMenu()
@@ -212,8 +225,7 @@ function CoReader:replaceBottomMenu()
         -- that one opens: one menu is enough
         UIManager:nextTick(function()
             if self.ui.menu.menu_container or self.quick_sheet or not self.ui.document then return end
-            self:closePlayer()
-            self.quick_sheet = panels.openQuick(self, self.ui, _)
+            self:showQuick()
         end)
         self.ui:handleEvent(Event:new("HandledAsSwipe")) -- cancel any pan scroll made
         return true
@@ -238,29 +250,35 @@ function CoReader:replaceBottomMenu()
     })
 end
 
--- Volume and equalizer ("volume", "eq"): written straight to where the player
--- reads them, so that a slider is heard as it moves, and kept over a restart
--- once the finger has rested.
-function CoReader:setSound(name, value)
-    local f = io.open(BASE .. name .. ".new", "w")
-    if not f then return end
-    f:write(value, "\n")
-    f:close()
-    os.rename(BASE .. name .. ".new", BASE .. name)
-    self.keep_sound = self.keep_sound or function() self:runPlayer("keep") end
-    UIManager:unschedule(self.keep_sound)
-    UIManager:scheduleIn(2, self.keep_sound)
+function CoReader:btSheet()
+    return not self.closed and self.quick_sheet and self.quick_tab == panels.HEADPHONES and self.quick_sheet or nil
 end
 
--- Out of KOReader. The audio is paused first, as nothing out there controls
--- it; the place is kept, and Play goes on from it.
-function CoReader:exitReader()
+function CoReader:showQuick(tab)
+    self:closePlayer()
+    if self.quick_sheet then self.quick_sheet:close() end
+    self.quick_tab = tab or self.quick_tab
+    self.quick_sheet = panels.openQuick(self, self.ui, _)
+    if self.quick_tab == panels.HEADPHONES then self:btWatch() end
+end
+
+-- Before the book is left: the audio is paused, as nothing out there controls it;
+-- the place is kept, and Play goes on from it.
+function CoReader:leave()
     if self.keep_sound then
         UIManager:unschedule(self.keep_sound)
         self:askPlayer("keep")
     end
-    if (readAll(BASE .. "status") or ""):match("playing") then self:askPlayer("pause") end
-    self.ui.menu:exitOrRestart()
+    if self.active and self:status() == "playing" then
+        self:heard()
+        self:askPlayer("pause")
+    end
+end
+
+-- Out of KOReader.
+function CoReader:exitReader()
+    self:leave()
+    self.ui.menu:exitOrRestart()   -- closing the document sends the place off
 end
 
 ------------------------------------------------------------------ the player panel
@@ -276,7 +294,12 @@ end
 function CoReader:onReaderReady()
     if not self.active then return end
     UIManager:scheduleIn(1, function()
-        if not self.closed and self:hasAudio() and self:status() ~= "playing" then self:showPlayer() end
+        if self.closed then return end
+        local play = sound.play_next == self.ui.document.file
+        sound.play_next = nil
+        if self:hasAudio() and self:status() ~= "playing" and not self.reloaded then self:showPlayer() end
+        self:startSync()
+        if play and self.player_sheet then self:panelPlayPause() end
     end)
 end
 
@@ -320,7 +343,7 @@ function CoReader:pollPlayer()
             self.starting = nil
         end
     end
-    if sheet.shown_title ~= panels.playerTitle(self, _, text.clock) and not sheet.choosing then
+    if sheet.shown_title ~= panels.shown(self, _, text.clock) and not sheet.choosing then
         sheet:rebuild()
     end
     UIManager:scheduleIn(1, function() self:pollPlayer() end)
@@ -347,14 +370,15 @@ function CoReader:panelPlayPause()
         self.player_sheet:rebuild()
         return
     end
-    local t = self:audioSeconds()
-    local from = t and (self:sentenceStartTime(t) or t) or self:timeForCurrentPage()
-    self:startFromPanel(function() self:startAt(from) end)
+    self:withLatest(function()
+        local from = self:startPlace()
+        self:startFromPanel(function() self:startAt(from) end)
+    end)
 end
 
 function CoReader:panelSeek(direction)
     if self.starting then return end
-    local t = self:audioSeconds() or self:timeForCurrentPage()
+    local t = self:audioSeconds() or self.place and self.place.t or self:timeForCurrentPage()
     self:startFromPanel(function() self:startAt(t + direction * SEEK_STEP, "keep") end)
 end
 
@@ -362,6 +386,353 @@ function CoReader:panelPlayPage()
     if self.starting then return end
     local from = self:timeForCurrentPage()
     self:startFromPanel(function() self:startAt(from) end)
+end
+
+------------------------------------------------------------------ the place
+
+-- Where the listener is in the book, in seconds of the audiobook, however they
+-- got there: { t =, from = "audio" | "page" | "abs" }. It is kept over a restart,
+-- and given to Audiobookshelf when that is set up.
+
+function CoReader:placeFile()
+    return SYNC_DIR .. (self:docStem() or "") .. ".place.lua"
+end
+
+function CoReader:openPlace()
+    lfs.mkdir(SYNC_DIR)
+    self.place_store = LuaSettings:open(self:placeFile())
+    self.sync_state = self.place_store:readSetting("place") or {}
+    local here = tonumber(self.sync_state.here)
+    if here then self.place = { t = here, from = self.sync_state.from or "audio" } end
+    -- the player may have gone on since, with the book closed
+    self:heard()
+end
+
+function CoReader:keepPlace(state)
+    state.from = self.place and self.place.from
+    self.place_store:saveSetting("place", state)
+    self.place_store:flush()
+end
+
+function CoReader:setPlace(t, from)
+    self.place = { t = t, from = from }
+    if self.syncer then
+        self.syncer:moved(t)
+    else
+        self.sync_state.here = t
+        local now = nowSeconds()
+        if not self.place_kept or now - self.place_kept >= sync.SAVE_EVERY then
+            self.place_kept = now
+            self:keepPlace(self.sync_state)
+        end
+    end
+end
+
+-- take the place from the player
+function CoReader:heard()
+    local t = self:audioSeconds()
+    if t then self:setPlace(t, "audio") end
+end
+
+-- where Play goes on: at the start of the sentence that was heard, or at the page
+-- that was being read
+function CoReader:startPlace()
+    local t = self:audioSeconds()
+    if t then return self:sentenceStartTime(t) or t end
+    local place = self.place
+    if place and place.from == "page" then return place.t end
+    if place then return self:sentenceStartTime(place.t) or place.t end
+    return self:timeForCurrentPage()
+end
+
+-- when the words of page p are heard: from, to; nil when that is not known
+function CoReader:pageTimes(p)
+    if not self:loadWords() then return nil end
+    local a, b = self:pageStart(p), p < self:pageCount() and self:pageStart(p + 1) or #self.words.book + 1
+    if a >= b then return nil end
+    local times, starts = self.words.times, self.words.starts
+    return times[text.lastAtOrBelow(starts, a)], times[text.lastAtOrBelow(starts, b - 1)]
+end
+
+-- Reading without the audio moves the place too, so that the audiobook goes on
+-- where the reader stopped. Leafing about does not: a page counts after READ_DWELL
+-- seconds, and one that is not simply the next bit of the book only as the last of
+-- several read in a row.
+function CoReader:pageOpened(p)
+    self.page_serial = (self.page_serial or 0) + 1
+    local serial = self.page_serial
+    if self:status() == "playing" then return end
+    UIManager:scheduleIn(READ_DWELL, function()
+        if self.closed or serial ~= self.page_serial or self.asleep or self.starting then return end
+        if self:status() == "playing" or self.player_sheet or self.quick_sheet then return end
+        local ok, err = pcall(self.pageRead, self, p)
+        if not ok then logger.warn("coreader: reading place failed:", err) end
+    end)
+end
+
+function CoReader:pageRead(p)
+    local from, to = self:pageTimes(p)
+    if not from then return end
+    local step = self.read_page and p - self.read_page
+    self.read_row = (step == 1 or step == 2) and self.read_row + 1 or 1
+    self.read_page = p
+    local place = self.place
+    if place and place.t >= from - 1 and place.t <= to + 1 then return end
+    local on = place and from > place.t and from - place.t <= READ_AHEAD
+    if not on and self.read_row < READ_PAGES then return end
+    -- a paused stream belongs to the old place
+    if self:status() == "paused" then self:runPlayer("stop") end
+    self:setPlace(from, "page")
+    if self.syncer then self.syncer:soon() end
+end
+
+-- show the page that holds second t
+function CoReader:goToTime(t)
+    if not self:loadWords() then return end
+    local cur = self.ui:getCurrentPage()
+    local p = self:pageOfChar(self.words.starts[text.lastAtOrBelow(self.words.times, t)], cur)
+    if not p or p == cur then return end
+    if self.ui.link and self.ui.link.addCurrentLocationToStack then self.ui.link:addCurrentLocationToStack() end
+    self.ui:handleEvent(Event:new("GotoPage", p))
+end
+
+------------------------------------------------------------------ Audiobookshelf
+
+local ABS_CONF = SYNC_DIR .. "audiobookshelf.txt"
+
+-- the address and the key in the file, "" for what is missing; nil without a file
+local function absConf()
+    local s = readAll(ABS_CONF)
+    if not s then return nil end
+    local function setting(name)
+        return (("\n" .. s):match("\n[^a-z\n]*" .. name .. "[ \t]*=[ \t]*([^\n]*)") or ""):gsub("%s", "")
+    end
+    return (setting("server")), (setting("key"))
+end
+
+-- a server is known, but not who listens
+function CoReader:wantsSignIn()
+    local server, key = absConf()
+    return server ~= nil and key == ""
+end
+
+function CoReader:startSync()
+    local _server, key = absConf()
+    if self.syncer or not key or key == "" then return end
+    if not self:hasAudio() and not self:loadWords() then return end
+    local props = self.ui.doc_props or {}
+    local rapidjson = require("rapidjson")
+    self.syncer = sync.new{
+        state = self.sync_state,
+        titles = { props.title or self:docStem() or "", self:docStem() or "" },
+        last_word = self:loadWords() and self.words.times[#self.words.times] or nil,
+        out_base = BASE .. "abs.",
+        run = function(...)
+            local args = { "sh", shq(self.path .. "/coreader_abs.sh") }
+            for _i, a in ipairs({ ... }) do args[#args + 1] = shq(a) end
+            os.execute("ABS_CONF=" .. shq(ABS_CONF) .. " " .. table.concat(args, " ") .. " >/dev/null 2>&1 &")
+        end,
+        read = readAll,
+        remove = os.remove,
+        later = function(s, f) UIManager:scheduleIn(s, f) end,
+        now = nowSeconds,
+        decode = function(s)
+            local ok, v = pcall(rapidjson.decode, s)
+            return ok and v or nil
+        end,
+        keep = function(state) self:keepPlace(state) end,
+        playing = function() return self:status() == "playing" or self.starting ~= nil end,
+        samePage = function(there)
+            local from, to = self:pageTimes(self.ui:getCurrentPage())
+            local here = self.place and self.place.t
+            return from and here and self.place.from ~= "audio"
+                and here >= from - 1 and here <= to + 1 and there >= from - 1 and there <= to + 1
+        end,
+        adopt = function(t) self:followAbs(t) end,
+        changed = function() self:syncChanged() end,
+    }
+    self.syncer.off = G_reader_settings:isTrue("coreader_abs_off")
+    -- the first time there may be a place in KOReader, but none of ours
+    if not self.sync_state.here and self.ui:getCurrentPage() > 1 then
+        self:setPlace(self:timeForCurrentPage(), "page")
+    end
+    if not self.syncer.off then self.syncer:check() end
+end
+
+-- One request while signing in. The key and the password go to the script
+-- through a pipe: no file, no command line.
+function CoReader:absPost(server, key, path, tbl, done)
+    local rapidjson = require("rapidjson")
+    local out = BASE .. "abs.signin"
+    os.remove(out)
+    local p = io.popen("sh " .. shq(self.path .. "/coreader_abs.sh") .. " post " .. shq(server) .. " " .. shq(path)
+        .. " " .. shq(out) .. " >/dev/null 2>&1", "w")
+    if not p then return done("error", "pipe") end
+    p:write(key, "\n", rapidjson.encode(tbl), "\n")
+    p:close()
+    local asked = nowSeconds()
+    local function look()
+        local s = readAll(out)
+        if not s and nowSeconds() - asked < sync.ANSWER_WAIT then return UIManager:scheduleIn(0.2, look) end
+        os.remove(out)
+        local line, body = (s or "offline\n"):match("^([^\n]*)\n?(.*)$")
+        local word, rest = line:match("^(%S*)%s*(.*)$")
+        local ok, answer = pcall(rapidjson.decode, body)
+        done(word, rest, ok and answer or nil)
+    end
+    UIManager:scheduleIn(0.2, look)
+end
+
+local SIGN_IN_TROUBLE = {
+    denied = "Audiobookshelf did not accept this name and password.",
+    offline = "Nothing answers at this address. Is Wi-Fi on?",
+    none = "There is no Audiobookshelf at this address.",
+    setup = "This address is not right.",
+    tls = "The connection to this address is not secure.",
+    nokey = "This account can't make a key. Ask for one in Audiobookshelf, under Settings, API Keys.",
+}
+
+function CoReader:signIn(server, name, password)
+    local busy = InfoMessage:new{ text = "Signing in…", dismissable = false }
+    UIManager:show(busy)
+    UIManager:forceRePaint()
+    sync.signIn(function(key, path, tbl, f) self:absPost(server, key, path, tbl, f) end, name, password,
+        function(key, word, rest)
+            UIManager:close(busy)
+            if self.closed then return end
+            if not key then
+                local why = rest == "http 429" and "Too many tries. Wait a few minutes."
+                    or SIGN_IN_TROUBLE[word] or "Audiobookshelf answered with an error (" .. tostring(rest) .. ")."
+                return self:showSignIn(why, server, name, password)
+            end
+            local f = io.open(ABS_CONF .. ".new", "wb")
+            local ok = f and f:write("server = ", server, "\nkey = ", key, "\n")
+            if f then ok = f:close() and ok end
+            if not ok or not os.rename(ABS_CONF .. ".new", ABS_CONF) then
+                return notify("The key could not be saved on the Kindle.")
+            end
+            if self.syncer then self.syncer:close(); self.syncer = nil end
+            G_reader_settings:saveSetting("coreader_abs_off", false)
+            self:startSync()
+            if self.syncer then self:showPlayer() else notify("Signed in to Audiobookshelf") end
+        end)
+end
+
+function CoReader:showSignIn(why, server, name, password)
+    self:closePlayer()
+    local MultiInputDialog = require("ui/widget/multiinputdialog")
+    local known = absConf()
+    local dlg
+    dlg = MultiInputDialog:new{
+        title = "Sign in to Audiobookshelf",
+        fields = {
+            { description = why or "Server", text = server or known or "", hint = "http://192.168.1.10:13378" },
+            { text = name or "", hint = "User name" },
+            { text = password or "", hint = "Password", text_type = "password" },
+        },
+        -- the address is there already: go on with the name
+        focused_field_idx = (server or known or "") == "" and 1 or (name or "") == "" and 2 or 3,
+        buttons = { {
+            {
+                text = _("Cancel"),
+                id = "close",
+                callback = function() UIManager:close(dlg) end,
+            },
+            {
+                text = "Sign in",
+                callback = function()
+                    local f = dlg:getFields()
+                    local address = sync.address(f[1])
+                    local user = f[2]:gsub("^%s+", ""):gsub("%s+$", "")
+                    if not address then return notify(SIGN_IN_TROUBLE.setup) end
+                    if user == "" then return notify("Type your Audiobookshelf user name.") end
+                    UIManager:close(dlg)
+                    self:signIn(address, user, f[3])
+                end,
+            },
+        } },
+    }
+    UIManager:show(dlg)
+    dlg:onShowKeyboard()
+end
+
+-- the Kindle goes where Audiobookshelf is (or back)
+function CoReader:followAbs(t)
+    if self:status() == "paused" then self:askPlayer("stop") end
+    self.place = { t = t, from = "abs" }
+    self:keepPlace(self.sync_state)
+    self:goToTime(t)
+end
+
+-- What the syncer has to say is in the player, for when it is opened. It never opens it.
+function CoReader:syncChanged()
+    local sheet = self.player_sheet
+    if self.closed or not sheet or sheet.choosing then return end
+    if sheet.shown_title ~= panels.shown(self, _, text.clock) then sheet:rebuild() end
+end
+
+-- Audio is about to start: hear from Audiobookshelf first, for a moment at most.
+-- Pressing Play again does not wait.
+function CoReader:withLatest(go)
+    if self.waiting then
+        self.waiting = nil
+        return go()
+    end
+    local s = self.syncer
+    if not s or s.there or not s:worthAsking() then return go() end
+    local began, token = nowSeconds(), {}
+    self.waiting = token
+    local function finish(play)
+        if self.waiting ~= token or self.closed then return end
+        self.waiting = nil
+        if play then go() elseif not self.player_sheet then self:showPlayer() end
+    end
+    local function patience()
+        return self.woke_at and began - self.woke_at < 15 and WAKE_WAIT or SYNC_WAIT
+    end
+    local function ask()
+        s:check(function(outcome)
+            if self.waiting ~= token then return end
+            if outcome == "failed" and s.status == "offline" and patience() == WAKE_WAIT
+                    and nowSeconds() - began < WAKE_WAIT then
+                return UIManager:scheduleIn(1, ask)
+            end
+            finish(outcome ~= "ask")
+        end)
+    end
+    UIManager:scheduleIn(patience(), function() finish(true) end)
+    ask()
+    if self.waiting == token and self.player_sheet then self.player_sheet:rebuild() end
+end
+
+-- the listener answers the question which place is right
+function CoReader:chooseAbs(which)
+    local playing = self:status() == "playing"
+    if playing and which == "there" then self:askPlayer("pause") end
+    self.syncer:choose(which)
+    if playing and which == "there" then
+        self:startFromPanel(function() self:startAt(self:startPlace()) end)
+    elseif self.player_sheet then
+        self.player_sheet:rebuild()
+    end
+end
+
+function CoReader:undoAbs()
+    self.syncer:undo()
+    if self.player_sheet then self.player_sheet:rebuild() end
+end
+
+-- the Kindle goes to sleep, or wakes up
+function CoReader:onSuspend()
+    self.asleep = true
+    if self.active and self.syncer then self.syncer:sendOff() end
+end
+
+function CoReader:onResume()
+    self.asleep = nil
+    self.woke_at = nowSeconds()
+    if not self.active or not self.syncer or self.syncer.off then return end
+    if self:status() ~= "playing" then self.syncer:check() end
 end
 
 ------------------------------------------------------------------ sleep timer
@@ -471,7 +842,14 @@ function CoReader:onBluetoothLine(line)
         if now - self.last_button < BUTTON_DEBOUNCE then return end
         self.last_button = now
         self:onPlayPause()
-    elseif line:find("^BTstateChanged") or line:find("^Connect_Result")
+    elseif line:find("^BTstateChanged") then
+        -- the headphones are gone: the book waits, as nobody would hear it
+        if not line:find("^BTstateChanged%s+2") and self:status() == "playing" then
+            self:runPlayer("pause")
+            notify("The headphones disconnected, so the book is paused")
+        end
+        self:refreshRadiosSoon()
+    elseif line:find("^Connect_Result")
             or line:find("^Disconnect_Result") then
         self:refreshRadiosSoon()
     end
@@ -496,8 +874,9 @@ function CoReader:onUpdatePos()
 end
 
 -- the view drops temporary marks on every page change; the underline goes too
-function CoReader:onPageUpdate()
+function CoReader:onPageUpdate(page)
     if not self.active then return end
+    self:pageOpened(page or self.ui:getCurrentPage())
     self.marked = nil
     self.mark_layer:set(nil, nil)
 end
@@ -506,6 +885,13 @@ function CoReader:onCloseDocument()
     self:closePlayer()
     self:onCloseConfigMenu()
     if not self.active then return end
+    if self:status() == "playing" then self:heard() end
+    if self.syncer then
+        self.syncer:sendOff()
+        self.syncer:close()
+    elseif self.place then
+        self:keepPlace(self.sync_state)
+    end
     self.closed = true
     self:askPlayer("unlisten")
     if self.ui.crelistener then
@@ -522,6 +908,8 @@ function CoReader:tick()
         local ok, err = pcall(self.step, self)
         if not ok then logger.warn("coreader: follow failed:", err) end
     end
+    if playing then self:heard() end
+    if self.syncer then self.syncer:tick() end
     UIManager:scheduleIn(playing and TICK_PLAYING or TICK_IDLE, function() self:tick() end)
 end
 
@@ -561,9 +949,20 @@ function CoReader:onPlayerStatus(st)
     if st == "error" then
         local reason = (readAll(BASE .. "error") or ""):match("(%S+)")
         logger.warn("coreader: player error:", reason)
-        notify(PLAYER_ERRORS[reason] or PLAYER_ERRORS.ffmpeg_failed)
+        if reason == "no_headphones" then
+            self.bt_note = PLAYER_ERRORS.no_headphones
+            self:showQuick(panels.HEADPHONES)
+        else
+            notify(PLAYER_ERRORS[reason] or PLAYER_ERRORS.ffmpeg_failed)
+        end
     end
     if st ~= "playing" and st ~= "paused" then self:clearMark() end
+    if st == "paused" then self:heard() end
+    -- ended also comes when the next part of a long audiobook is not on the
+    -- Kindle: only near its end is the book over
+    local long = self.sync_state.duration
+    if st == "ended" and long and self.place and long - self.place.t < 120 then self:setPlace(long, "audio") end
+    if self.syncer and st ~= "playing" then self.syncer:soon() end
     -- after the sleep timer one tap goes on
     if st == "paused" and self:pausedByTimer() then self:showPlayer() end
 end
@@ -753,6 +1152,22 @@ function CoReader:setMarkStyle(style)
     G_reader_settings:saveSetting("coreader_mark_style", style)
 end
 
+function CoReader:markThickness(weight) return MARK_WEIGHTS[weight] end
+
+-- weight: "faint", "normal" or "bold". A mark on the page changes at once.
+function CoReader:setMarkWeight(weight)
+    if not MARK_WEIGHTS[weight] then return end
+    if self.mark_style ~= "underline" then self:setMarkStyle("underline") end
+    local old, new = self.mark_layer.thick, MARK_WEIGHTS[weight]
+    self.mark_weight, self.mark_layer.thick = weight, new
+    G_reader_settings:saveSetting("coreader_mark_weight", weight)
+    if not self.marked then return end
+    local box = self.marked.box:copy()
+    box.h = box.h - old + math.max(old, new) -- a line that got thinner has to go as well
+    self.marked.box.h = self.marked.box.h - old + new
+    UIManager:setDirty(self.dialog, MARK_STYLES.underline.refresh, box)
+end
+
 -- mark the sentence that holds word k on the current page
 function CoReader:markSentence(k)
     local view = self.view
@@ -778,7 +1193,10 @@ function CoReader:markSentence(k)
     end
     local boxes = self.ui.document:getScreenBoxesFromPositions(list[i0].ws, list[i1].we, true)
     if not boxes or #boxes == 0 then return end
+    -- What the screen has to refresh. The underline hangs below the text of its
+    -- line, so without the addition the last line of a sentence stays pale.
     local box = Geom.boundingBox(boxes)
+    box.h = box.h + self.mark_layer.thick
     local old = self.marked and self.marked.box
     self.marked = { page = page, a = a, box = box }
     self:showMark(page, boxes, old and box:combine(old) or box)
@@ -829,6 +1247,7 @@ end
 -- named like the book anywhere on the Kindle (searched once per document)
 function CoReader:audioFile()
     local set = G_reader_settings:readSetting(self:audioSettingKey())
+        or G_reader_settings:readSetting("aloudsync_audio_" .. (self:docStem() or ""))
     if set and isFile(set) then return set end
     if self.audio_path and isFile(self.audio_path) then return self.audio_path end
     local found = self:askPlayer("findaudio", self:docStem() or ""):match("^([^\n]+)")
@@ -867,8 +1286,7 @@ function CoReader:onPlayPause()
         -- the sentence that was being heard (play also brings back
         -- headphones the Kindle dropped during the pause)
         local t = self:audioSeconds()
-        local from = self:sentenceStartTime(t)
-        if from then return self:startAt(from) end
+        if self.syncer or self:sentenceStartTime(t) then return self:playOn() end
         -- without word data the paused stream goes on, unless the headphones
         -- were dropped: the stopped stream cannot follow them back
         if self:askPlayer("headphones"):match("^connected") then
@@ -877,7 +1295,15 @@ function CoReader:onPlayPause()
         end
         return self:startAt(t or self:timeForCurrentPage())
     end
-    return self:startAt(self:timeForCurrentPage())
+    return self:playOn()
+end
+
+-- play from the latest place; the message is the player's, or empty while
+-- Audiobookshelf is asked
+function CoReader:playOn()
+    local msg
+    self:withLatest(function() msg = self:startAt(self:startPlace()) end)
+    return msg or "Checking Audiobookshelf…"
 end
 
 function CoReader:stop()
@@ -917,6 +1343,21 @@ function CoReader:playSelectedWord()
     end
     if not k then return _("Cannot find this word in the book data") end
     return self:startAt(self:timeOfWord(k))
+end
+
+-- holding one word opens the dictionary: from there, too
+function CoReader:onDictButtonsReady(popup, buttons)
+    local sel = self.ui.highlight and self.ui.highlight.selected_text
+    if not self.active or popup.is_wiki or not sel or type(sel.pos0) ~= "string" or not self:hasAudio() then return end
+    table.insert(buttons, 1, { {
+        id = "coreader_play",
+        text = _("Play from here"),
+        callback = function()
+            local msg = self:playSelectedWord()
+            popup:onClose()
+            if msg then notify(msg) end
+        end,
+    } })
 end
 
 -- where to start the audio for word k: a little before it, so that the
@@ -1013,6 +1454,83 @@ function CoReader:showAudioPathDialog()
     dlg:onShowKeyboard()
 end
 
+function CoReader:absMenu()
+    local s = self.syncer
+    if not s then
+        return {
+            { text = "Sign in…", callback = function() self:showSignIn() end },
+            {
+                text = "What is this?",
+                keep_menu_open = true,
+                callback = function()
+                    UIManager:show(InfoMessage:new{
+                        text = "Immersive Reader can keep your place the same here and on your Audiobookshelf server, "
+                            .. "and so on your phone.\n\n"
+                            .. "Sign in with the name and password you use there. They are not kept: Immersive Reader makes "
+                            .. "a key of its own and keeps that on the Kindle, in\n" .. ABS_CONF .. "\n\n"
+                            .. "To take it back, delete the key \"Immersive Reader\" in Audiobookshelf under Settings, API Keys.",
+                    })
+                end,
+            },
+        }
+    end
+    local items = {
+        { text = panels.syncText(self, text.clock) or "", enabled = false },
+        {
+            text = "Keep the place in step",
+            checked_func = function() return not s.off end,
+            callback = function()
+                s.off = not s.off
+                G_reader_settings:saveSetting("coreader_abs_off", s.off)
+                if not s.off then s:check() end
+            end,
+        },
+        {
+            text = "Look now",
+            enabled_func = function() return not s.off end,
+            callback = function() s:check(function() notify(panels.syncText(self, text.clock) or "") end) end,
+        },
+        {
+            text = s.state.item and "Book: " .. (s.state.title or "?") or "Find the book",
+            callback = function() self:chooseBook() end,
+        },
+        { text = "Sign in again…", callback = function() self:showSignIn() end },
+    }
+    return items
+end
+
+-- pick this book from what the server has
+function CoReader:chooseBook()
+    local s = self.syncer
+    local function show()
+        if self.closed then return end
+        local ButtonDialog = require("ui/widget/buttondialog")
+        local dlg
+        local buttons = {}
+        for _i, b in ipairs(s.books or {}) do
+            buttons[#buttons + 1] = { {
+                text = string.format("%s%s (%s)", b.title, b.author and ", " .. b.author or "", text.clock(b.duration)),
+                callback = function()
+                    UIManager:close(dlg)
+                    s:linkTo(b)
+                end,
+            } }
+        end
+        dlg = ButtonDialog:new{
+            title = #buttons > 0 and "Which of these is this book?"
+                or "Nothing with this title on the server.\nLooked for: " .. table.concat(sync.queries(s.titles), " / "),
+            buttons = #buttons > 0 and buttons or { { { text = "OK", callback = function() UIManager:close(dlg) end } } },
+        }
+        UIManager:show(dlg)
+    end
+    s:unlink()
+    s:link(function(outcome)
+        if s.state.item then notify("Linked to " .. (s.state.title or "?"))
+        elseif s.status == "unlinked" then show()
+        else notify(panels.syncText(self, text.clock) or outcome) end
+    end)
+end
+
 function CoReader:addToMainMenu(menu_items)
     local speed_items = {}
     for _i, v in ipairs(SPEEDS) do
@@ -1031,12 +1549,16 @@ function CoReader:addToMainMenu(menu_items)
         }
     end
     menu_items.coreader = {
-        text = _("Audiobook (Co-Reader)"),
+        text = _("Audiobook (Immersive Reader)"),
         sorting_hint = "tools",
         sub_item_table = {
             {
                 text = "Player",
                 callback = function() self:showPlayer() end,
+            },
+            {
+                text = "Audiobookshelf",
+                sub_item_table_func = function() return self:absMenu() end,
             },
             {
                 text = _("Play / pause"),

@@ -83,7 +83,10 @@ EOS
 cat > "$TMP/bin/lipc-set-prop" <<EOS
 #!/bin/sh
 echo "\$*" >> "$TMP/lipc.log"
-[ "\$3" = BTenable ] && [ "\$(cat "$TMP/btstate")" = 0 ] && echo 1 > "$TMP/btstate"
+[ "\$3 \$4" = "BTenable 1:6" ] && [ "\$(cat "$TMP/btstate")" = 0 ] && echo 1 > "$TMP/btstate"
+[ "\$3 \$4" = "BTenable 0:6" ] && echo 0 > "$TMP/btstate"
+[ "\$3" = Disconnect ] && echo 1 > "$TMP/btstate"
+[ "\$3" = Bond ] && echo 1 > "$TMP/bonded"
 [ "\$3" = Connect ] && [ "\$4" = "AA:BB:CC:6A:37:11" ] && echo 2 > "$TMP/btstate"
 exit 0
 EOS
@@ -97,12 +100,49 @@ echo 1 > "$TMP/btstate"
 check "headphones dropped" "$(hrun headphones)" "not connected"
 echo 2 > "$TMP/btstate"
 
+# The Bluetooth tab: the Kindle's lists as lipc-hash-prop prints them
+cat > "$TMP/bin/lipc-hash-prop" <<EOS
+#!/bin/sh
+c=0; [ "\$(cat "$TMP/btstate")" = 2 ] && c=1
+mine() { printf 'Hash Index: 0\n\tbd_name = "My "Best" Buds 3"\n\tbd_address = "AA:BB:CC:6A:37:11"\n\tis_connected = (%s)\n\tis_paired = (1)\n\n' "\$c"; }
+new() { printf 'Hash Index: 1\n\tbd_name = "New = Ones"\n\tbd_address = "11:22:33:44:55:66"\n\tis_connected = (0)\n\tis_paired = (%s)\n\n' "\$1"; }
+case "\$3" in
+ListPaired) mine; [ -f "$TMP/bonded" ] && new 1 ;;
+ListConnected) [ "\$c" = 1 ] && mine ;;
+ListDiscovered) mine; new "\$([ -f "$TMP/bonded" ] && echo 1 || echo 0)" ;;
+esac
+exit 0
+EOS
+cat > "$TMP/bin/dbus-send" <<EOS
+#!/bin/sh
+echo "\$*" >> "$TMP/dbus.log"
+EOS
+chmod 755 "$TMP/bin/lipc-hash-prop" "$TMP/bin/dbus-send"
+check "devices, connected" "$(hrun btlist | tr '\n' '|')" \
+    'state 2|paired AA:BB:CC:6A:37:11 connected My "Best" Buds 3|found 11:22:33:44:55:66 - New = Ones|'
+hrun btdisconnect AA:BB:CC:6A:37:11
+check "devices, not connected" "$(hrun btlist | sed -n 1,2p | tr '\n' '|')" 'state 1|paired AA:BB:CC:6A:37:11 - My "Best" Buds 3|'
+hrun btoff; check "Bluetooth off" "$(hrun btlist | tr '\n' '|')" "state 0|"
+hrun btconnect AA:BB:CC:6A:37:11; check "connecting switches it on" "$(hrun btlist | head -1)" "state 2"
+hrun btoff; hrun bton; check "Bluetooth on" "$(hrun btlist | head -1)" "state 1"
+: > "$TMP/lipc.log"
+for bad in "" "AA:BB" 'AA:BB:CC:6A:37:1$' "AA:BB:CC:6A:37:11 x" "-s"; do
+    hrun btconnect "$bad" 2>/dev/null; check "address '$bad' refused" "$? $(grep -c . "$TMP/lipc.log")" "2 0"
+done
+echo 2 > "$TMP/btstate"; hrun btpair 11:22:33:44:55:66
+check "pairing: the old ones go, then the new ones" "$(sed -n 's/.*btfd //p' "$TMP/lipc.log" | tr '\n' '|')" \
+    "DiscoverA2DP 0|Bond 11:22:33:44:55:66|Disconnect AA:BB:CC:6A:37:11|Connect 11:22:33:44:55:66|"
+rm -f "$TMP/bonded"; echo 2 > "$TMP/btstate"
+
 # Volume. The stand-in for the Kindle's own behaves as it does: set in steps,
 # read in percent, capped at 80. The slider must never write to it.
 cat > "$TMP/bin/lipc-set-prop" <<EOS
 #!/bin/sh
 echo "\$*" >> "$TMP/lipc.log"
-[ "\$3" = BTenable ] && [ "\$(cat "$TMP/btstate")" = 0 ] && echo 1 > "$TMP/btstate"
+[ "\$3 \$4" = "BTenable 1:6" ] && [ "\$(cat "$TMP/btstate")" = 0 ] && echo 1 > "$TMP/btstate"
+[ "\$3 \$4" = "BTenable 0:6" ] && echo 0 > "$TMP/btstate"
+[ "\$3" = Disconnect ] && echo 1 > "$TMP/btstate"
+[ "\$3" = Bond ] && echo 1 > "$TMP/bonded"
 [ "\$3" = Connect ] && [ "\$4" = "AA:BB:CC:6A:37:11" ] && echo 2 > "$TMP/btstate"
 if [ "\$2" = speakerVolume ]; then
     v=\$3; [ -f "$TMP/volbad" ] && [ "\$v" != 1 ] && v=8
@@ -275,6 +315,59 @@ half = sum(1 for x in db if x is not None and abs(x + 10) < 0.4)
 print("silent start" if db[0] is None else "loud start", "half" if half >= 8 else half, "silence" if db[-5:] == [None] * 5 else db[-5:])
 EOS
 )" "silent start half silence"
+
+    # The place in a book of parts. FFmpeg's own way of finding it fails for about
+    # half of all places, so many are tried, each heard within the time a listener
+    # would give it. The parts say where they are by their loudness.
+    mkdir "$TMP/it's parts"
+    for i in 0 1 2 3; do
+        "$FF" -v error -y -f lavfi -i "sine=frequency=440:sample_rate=22050,volume=6,volume=-$((i * 12))dB" -t 60.01 -c:a aac "$TMP/it's parts/p00$i.m4a"
+    done
+    { echo "ffconcat version 1.0"; for i in 0 1 2 3; do printf 'file p00%s.m4a\nduration 60.010884\n' "$i"; done; } > "$TMP/it's parts/L.ffconcat"
+    sed -n '/^list_from() {/,/^}/p' "$PLAYER" > "$TMP/list_from.sh"
+    PLAYLIST="$TMP/pl.ffconcat"; bad=0
+    for t in 0 0.5 30.33 59.9 60.010884 60.02 61 75.123 90 119.8 120.03 121.7 150.01 179.5 200.2 239.9; do
+        PLAYLIST="$PLAYLIST" $SH -c '. "$1"; list_from "$2" "$3"' x "$TMP/list_from.sh" "$TMP/it's parts/L.ffconcat" "$t"
+        "$FF" -nostdin -v error -f concat -safe 0 -i "$PLAYLIST" -t 0.1 -f s16le -ac 1 - > "$TMP/s.raw" 2> "$TMP/s.err"
+        python3 - "$TMP/s.raw" "$t" <<'EOS' || { bad=$((bad + 1)); echo "place $t: $(head -c 200 "$TMP/s.err")" >&2; }
+import array, math, sys
+a = array.array("h"); a.frombytes(open(sys.argv[1], "rb").read()); a = a[len(a) // 2:]
+db = 20 * math.log10(max(abs(x) for x in a) / 32768) if len(a) else -99
+part = min(3, int(float(sys.argv[2]) / 60.010884))
+top = 20 * math.log10(6 / 8)
+sys.exit(0 if len(a) > 500 and abs(db - top + 12 * part) < 2 else print(sys.argv[2], "heard", round(db, 1), "part", part, len(a)) or 1)
+EOS
+    done
+    check "every place in a book of parts is found" "$bad" 0
+    PLAYLIST="$PLAYLIST" $SH -c '. "$1"; list_from "$2" 999' x "$TMP/list_from.sh" "$TMP/it's parts/L.ffconcat"
+    check "past the end: the last moment" "$(grep -c '^file' "$PLAYLIST") $(sed -n 's/^duration //p' "$PLAYLIST")" "1 1.000000"
+    # and in the player, on into the next part
+    prun play "$TMP/it's parts/L.ffconcat" 58.5 1.0; sleep 4
+    check "from one part into the next" "$(cat "$TMP/state/status") $(( $(sed 's/out_time_us=//' "$TMP/state/progress") > 2000000 ))" "playing 1"
+    prun stop
+    # a decoder that gives nothing is an error, not silence without an end
+    printf '#!/bin/sh\nexec sleep 60\n' > "$TMP/mute-ffmpeg"; chmod 755 "$TMP/mute-ffmpeg"
+    PATH="$TMP/bin:$PATH" GAIN_PATH="$GAINP" VOL_KEEP="$TMP/kept" EQ_KEEP="$TMP/kepteq" BT_LIST="$TMP/reconnect.conf" BASE="$TMP/state" SOUND_WAIT=2 \
+        FFMPEG_PATH="$TMP/mute-ffmpeg" GST_PATH="$GST" $SH "$PLAYER" play "$TMP/long.m4a" 0 1.0
+    sleep 5; check "no sound: said, and cleared away" "$(cat "$TMP/state/status") $(cat "$TMP/state/error") $(ours)" "error no_sound 0"
+    # the Kindle's Bluetooth is told, or it drops the headphones after 20 minutes
+    : > "$TMP/dbus.log"
+    prun play "$TMP/long.m4a" 0 1.0; prun pause; prun resume; prun stop
+    check "the Kindle knows when it plays" "$(sed 's/.*Playback//' "$TMP/dbus.log" | tr '\n' ' ')" "Stopped Started Stopped Started Stopped "
+
+    # a long book in parts, not all of them there
+    mkdir "$TMP/parts"
+    for i in 0 1 2; do cp "$TMP/short.m4a" "$TMP/parts/p00$i.m4a"; done
+    printf 'ffconcat version 1.0\nfile p000.m4a\nduration 1.0\nfile p001.m4a\nduration 1.0\nfile p002.m4a\nduration 1.0\n' > "$TMP/parts/B.ffconcat"
+    prun play "$TMP/parts/B.ffconcat" 0 1.0; sleep 6
+    check "all parts there: ends" "$(cat "$TMP/state/status")" ended
+    rm "$TMP/parts/p001.m4a"
+    prun play "$TMP/parts/B.ffconcat" 1.5 1.0
+    check "starting in a missing part" "$(cat "$TMP/state/status") $(cat "$TMP/state/error") $(ours)" "error part_missing 0"
+    prun play "$TMP/parts/B.ffconcat" 0 1.0; sleep 4
+    check "running into a missing part" "$(cat "$TMP/state/status") $(cat "$TMP/state/error")" "error part_missing"
+    prun play "$TMP/parts/B.ffconcat" 2.2 1.0; sleep 4
+    check "the part after it plays to the end" "$(cat "$TMP/state/status")" ended
 
     # sleep timer: every play and resume starts one, and it pauses the audio
     : > "$TMP/lipc.log"

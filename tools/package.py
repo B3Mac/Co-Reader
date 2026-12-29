@@ -6,8 +6,9 @@ Usage:
                        [--book-data DIR ...] [--audio FILE ...]
 
 Contents:
-    koreader/plugins/coreader.koplugin/   the plugin, always
-    documents/Co-Reader.sh                the tile in the Kindle's library, always
+    koreader/plugins/coreader.koplugin/   the player, always
+    koreader/plugins/immersive.koplugin/  the home screen and menus, always
+    documents/Immersive Reader.sh                the tile in the Kindle's library, always
     co-reader/bin/pcmgain-armhf           with --gain: the volume control
     co-reader/bin/ffmpeg-armhf            with --ffmpeg: the decoder
     koreader/settings/coreader/NAME.*     with --book-data: every NAME.words.txt and
@@ -22,8 +23,8 @@ import sys
 import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-PLUGIN = os.path.join(ROOT, "plugin", "coreader.koplugin")
-EXECUTABLE = {"coreader_player.sh", "ffmpeg-armhf", "pcmgain-armhf", "Co-Reader.sh"}
+PLUGINS = os.path.join(ROOT, "plugin")
+EXECUTABLE = {"coreader_player.sh", "coreader_abs.sh", "ffmpeg-armhf", "pcmgain-armhf", "Immersive Reader.sh"}
 STORED = (".m4b", ".m4a", ".mp3", ".ogg", ".opus")
 
 
@@ -50,16 +51,17 @@ def launcher():
     """The library tile: a script with its cover inside, as the Kindle wants it."""
     with open(os.path.join(ROOT, "assets", "cover.png"), "rb") as f:
         cover = base64.b64encode(f.read()).decode()
-    with open(os.path.join(ROOT, "launcher", "Co-Reader.sh.in"), encoding="utf-8") as f:
+    with open(os.path.join(ROOT, "launcher", "Immersive Reader.sh.in"), encoding="utf-8") as f:
         return f.read().replace("@ICON@", cover).encode()
 
 
 def build(out, ffmpeg=None, book_data=(), audio=(), gain=None):
     items = []
-    for folder, _dirs, names in sorted(os.walk(PLUGIN)):
+    for folder, _dirs, names in sorted(os.walk(PLUGINS)):
         for n in sorted(names):
             path = os.path.join(folder, n)
-            items.append((path, "koreader/plugins/coreader.koplugin/" + os.path.relpath(path, PLUGIN)))
+            items.append((path, "koreader/plugins/" + os.path.relpath(path, PLUGINS)))
+    items.append((os.path.join(ROOT, "LICENSE"), "koreader/plugins/coreader.koplugin/LICENSE"))
     if gain:
         items.append((gain, "co-reader/bin/pcmgain-armhf"))
     if ffmpeg:
@@ -79,11 +81,11 @@ def build(out, ffmpeg=None, book_data=(), audio=(), gain=None):
                     if not block:
                         break
                     dst.write(block)
-        info = zipfile.ZipInfo("documents/Co-Reader.sh", (2026, 1, 1, 0, 0, 0))
+        info = zipfile.ZipInfo("documents/Immersive Reader.sh", (2026, 1, 1, 0, 0, 0))
         info.external_attr = 0o755 << 16
         info.compress_type = zipfile.ZIP_DEFLATED
         z.writestr(info, launcher())
-    return [arc for _path, arc in items] + ["documents/Co-Reader.sh"]
+    return [arc for _path, arc in items] + ["documents/Immersive Reader.sh"]
 
 
 def main(argv=None):

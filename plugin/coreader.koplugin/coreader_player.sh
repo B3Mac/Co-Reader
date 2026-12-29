@@ -17,13 +17,18 @@
 #   coreader_player.sh volume [0-100]          print the player's volume, or set it
 #   coreader_player.sh eq ["a b c d e f"]       print the equalizer, or set it (-12 to 12 dB each)
 #   coreader_player.sh keep                    keep volume and equalizer over a restart
+#   coreader_player.sh bton | btoff            the Kindle's Bluetooth switch
+#   coreader_player.sh btlist                  "state N", then a line for each device:
+#                                              paired|found ADDRESS connected|- NAME
+#   coreader_player.sh btscan 1|0              look for new headphones, or stop
+#   coreader_player.sh btconnect | btdisconnect | btpair | btforget ADDRESS
 #
 # State lives in $BASE (tmpfs):
 #   start     "<start_seconds> <speed>" of the running stream
 #   book      the book the stream was started for (the plugin's book name)
 #   status    playing | paused | stopped | ended | error
-#   error     why, when status is error: ffmpeg_missing | audio_missing |
-#             no_gstreamer | no_headphones | no_volume | ffmpeg_failed
+#   error     why, when status is error: ffmpeg_missing | audio_missing | part_missing |
+#             no_gstreamer | no_headphones | no_volume | no_sound | ffmpeg_failed
 #   volume    the player's volume, 0 (silent) to 100, read live by pcmgain
 #   progress  "out_time_us=N": ffmpeg's latest output time (after atempo)
 #
@@ -42,6 +47,7 @@ STAGE=/var/tmp/coreader-bin
 BT_LIST=${BT_LIST:-/var/local/system/bt_reconnect_list.conf}
 BT_WAIT=${BT_WAIT:-8}        # seconds for Bluetooth, and then each device, to answer
 SLEEP_DEF=${SLEEP_DEF:-900}  # seconds until the sleep timer pauses the audio
+SOUND_WAIT=${SOUND_WAIT:-15} # seconds until the first sound has to be there
 GAIN_PATH=${GAIN_PATH:-/mnt/us/co-reader/bin/pcmgain-armhf}   # the volume control
 VOL_KEEP=${VOL_KEEP:-/mnt/us/co-reader/volume}   # the volume, kept over a restart
 EQ_KEEP=${EQ_KEEP:-/mnt/us/co-reader/eq}   # the equalizer, likewise
@@ -53,6 +59,7 @@ BOOKF=$BASE/book
 STATUSF=$BASE/status
 ERRORF=$BASE/error
 PROGF=$BASE/progress
+PLAYLIST=$BASE/play.ffconcat
 FIFO=$BASE/fifo
 PFIFO=$BASE/progress.fifo
 OFIFO=$BASE/out.fifo
@@ -70,11 +77,16 @@ SLEEPPID=$BASE/sleep.pid
 
 mkdir -p "$BASE" 2>/dev/null
 
-# While it plays the Kindle must not go to sleep: that would cut the sound.
+# While it plays the Kindle must not go to sleep: that would cut the sound. Nor
+# may its Bluetooth, which drops the headphones 20 minutes after they connected
+# unless the Kindle's own player has said that it is playing (acsbtfd,
+# "btfdPowerSave"; seen cutting off a book in the middle). So it is said in that
+# player's place. Once "stopped" is said the 20 minutes begin.
 set_status() {
     echo "$1" > "$STATUSF"
-    if [ "$1" = playing ]; then awake=1; else awake=0; fi
+    if [ "$1" = playing ]; then awake=1; said=Started; else awake=0; said=Stopped; fi
     lipc-set-prop com.lab126.powerd preventScreenSaver "$awake" >/dev/null 2>&1
+    dbus-send --system /default "com.lab126.playermgr.playermgrPlayback$said" >/dev/null 2>&1
 }
 
 fail() {
@@ -159,16 +171,19 @@ pick_rate() {
     echo "$RATE" > "$BASE/rate"; echo "$CH" > "$BASE/ch"
 }
 
-# The Kindle keeps the Bluetooth radio asleep and the volume daemon stopped
-# while KOReader runs; without waking them the stream plays and nothing is heard.
-wake_audio() {
-    killall -CONT awesome cvm volumd 2>/dev/null
-    lipc-set-prop -s com.lab126.btfd BTenable 0:1 >/dev/null 2>&1
-    sleep 1
-}
-
 # BTstate: 0 Bluetooth off, 1 on with nothing connected, 2 headphones connected
 bt_state() { lipc-get-prop com.lab126.btfd BTstate 2>/dev/null; }
+
+# BTenable takes "ON:WHO". 6 is who the switch in the Kindle's settings is.
+bt_switch() { lipc-set-prop -s com.lab126.btfd BTenable "$1:6" >/dev/null 2>&1; }
+
+# The volume daemon is stopped while KOReader runs, and Bluetooth may be off;
+# without them the stream plays and nothing is heard.
+wake_audio() {
+    killall -CONT awesome cvm volumd 2>/dev/null
+    [ "$(bt_state)" != 0 ] || bt_switch 1
+    sleep 1
+}
 
 # The Kindle drops the headphones after a few minutes without sound (its own
 # Bluetooth power saving: "btfdPowerSave ... Disconnect BT on timeout") and
@@ -200,6 +215,48 @@ connect_headphones() {
     return 1
 }
 
+# The devices in the list $1 of btfd, one a line. $2 begins the lines, and $3
+# picks those paired (1) or not (0).
+bt_devices() {
+    timeout 5 lipc-hash-prop -n com.lab126.btfd "$1" 2>/dev/null | awk -v kind="$2" -v want="$3" '
+        function put() { if (addr != "" && paired == want) print kind, addr, conn ? "connected" : "-", name; addr = "" }
+        /^Hash Index/ { put(); name = "?"; conn = 0; paired = 0 }
+        / = / {
+            key = $1; val = $0; sub(/^[^=]*= */, "", val)
+            if (key == "bd_name") { gsub(/^"|"[ \t]*$/, "", val); if (val != "") name = val }
+            if (key == "bd_address") { gsub(/"/, "", val); addr = val }
+            if (key == "is_connected") conn = val ~ /1/
+            if (key == "is_paired") paired = (val ~ /1/) ? 1 : 0
+        }
+        END { put() }'
+}
+
+bt_address() {
+    case "$1" in *[!0-9A-Fa-f:]*) return 1 ;; ??:??:??:??:??:??) return 0 ;; esac
+    return 1
+}
+
+# connect to $1; whatever else is connected goes first
+bt_connect() {
+    [ "$(bt_state)" != 0 ] || bt_switch 1
+    bt_until 1 || return 1
+    bt_devices ListConnected on 1 | while read -r _on a _rest; do
+        [ "$a" = "$1" ] || lipc-set-prop -s com.lab126.btfd Disconnect "$a" >/dev/null 2>&1
+    done
+    [ "$(bt_devices ListConnected on 1 | awk -v a="$1" '$2 == a { print 1 }')" = 1 ] ||
+        lipc-set-prop -s com.lab126.btfd Connect "$1" >/dev/null 2>&1
+}
+
+# like bt_wait, for commands that no newer play can overtake
+bt_until() {
+    until=$(( $(date +%s) + BT_WAIT ))
+    while [ "$(date +%s)" -le "$until" ]; do
+        [ "$(bt_state)" -ge "$1" ] 2>/dev/null && return 0
+        nap 200000
+    done
+    return 1
+}
+
 # Volume. The Kindle's own (audiomgrd speakerVolume) is no use as a control. It
 # is set in steps of 10 % but read in percent, so setting 25 gives 80. And its
 # percents are not loudness: by the table in libmixerCommon 10 % is -34.5 dB,
@@ -220,7 +277,13 @@ kindle_volume() {
 # than what is wanted is an error at once, and the Kindle is put to its lowest.
 hold_kindle_volume() {
     want=$((KINDLE_STEP * 10))
-    was=$(kindle_volume) || return 1
+    # its volume daemon starts with Bluetooth, a moment after it
+    was=""
+    for _try in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        was=$(kindle_volume) && break
+        nap 200000
+    done
+    [ -n "$was" ] || return 1
     [ "$was" = "$want" ] && return 0
     top=$want; [ "$was" -gt "$top" ] && top=$was
     lipc-set-prop com.lab126.audiomgrd speakerVolume "$KINDLE_STEP" >/dev/null 2>&1
@@ -318,6 +381,42 @@ kill_stream() {
     return 0
 }
 
+# A long audiobook is a list (.ffconcat) of parts, and not all of them have to be
+# on the Kindle. Is the part there that holds second $2 of $1? Past the end, and
+# in a book of one file, yes: there is nothing to miss.
+part_there() {
+    case "$1" in *.ffconcat) ;; *) return 0 ;; esac
+    part=$(awk -v t="$2" '
+        $1 == "file" { name = $0; sub(/^file[ \t]+/, "", name); gsub(/\047|\r/, "", name) }
+        $1 == "duration" { end += $2; if (t + 0 < end) { print name; exit } }' "$1")
+    [ -z "$part" ] || [ -f "$(dirname "$1")/$part" ]
+}
+
+# The list $1 from second $2 on, as a list of its own in $PLAYLIST. FFmpeg is not
+# asked to find the place in the whole list: its concat demuxer rounds the time
+# once up and once down, and where the two differ, for about half of all places,
+# it cannot seek there and reads the book from its very beginning instead. At the
+# start of a list, "inpoint" seeks inside the one part.
+list_from() {
+    awk -v t="$2" -v dir="$(cd "$(dirname "$1")" && pwd)" '
+        function entry(name, from, len) {
+            path = dir "/" name; gsub(/\047/, "\047\\\047\047", path)
+            printf "file \047%s\047\n", path
+            if (from > 0) printf "inpoint %.6f\n", from
+            printf "duration %.6f\n", len
+        }
+        BEGIN { print "ffconcat version 1.0" }
+        $1 == "file" { name = $0; sub(/^file[ \t]+/, "", name); gsub(/\047|\r/, "", name) }
+        $1 == "duration" {
+            len = $2 + 0
+            if (on) entry(name, 0, len)
+            else if (t + 0 < end + len) { on = 1; from = t - end; entry(name, from, len - from) }
+            end += len
+        }
+        # past the end: the last moment of the book
+        END { if (!on && name != "") entry(name, len > 1 ? len - 1 : 0, len > 1 ? 1 : len) }' "$1" > "$PLAYLIST"
+}
+
 signal_stream() {
     for f in "$FFPID" "$GSTPID"; do
         pid=$(pid_from "$f")
@@ -357,6 +456,7 @@ play)
     printf '%s\n' "$BOOK" > "$BOOKF"
     FFMPEG=$(resolve "$FFMPEG_PATH" ffmpeg) || fail ffmpeg_missing
     [ -f "$FILE" ] || fail audio_missing
+    part_there "$FILE" "$START" || fail part_missing
     GST=$(find_gst) || fail no_gstreamer
     GAIN=$(resolve "$GAIN_PATH" pcmgain) || fail no_volume
     wake_audio
@@ -365,10 +465,12 @@ play)
     hold_kindle_volume || fail no_volume
     [ -f "$VOLUMEF" ] || volume_set "$(volume_now)"
     [ -f "$EQF" ] || eq_now > "$EQF"
+    case "$FILE" in *.ffconcat) list_from "$FILE" "$START" ;; esac
     mkfifo "$FIFO" "$PFIFO" "$OFIFO" 2>/dev/null
     "$GST" -q fdsrc fd=0 '!' "$(caps_for "$GST" "$RATE" "$CH")" '!' mixersink \
         < "$OFIFO" >/dev/null 2>&1 &
-    echo $! > "$GSTPID"
+    gst=$!
+    echo "$gst" > "$GSTPID"
     "$GAIN" "$VOLUMEF" "$CH" "$RATE" "$EQF" < "$FIFO" > "$OFIFO" 2>/dev/null &
     echo $! > "$GAINPID"
     # ffmpeg's progress report grows for as long as it plays; only the latest
@@ -387,8 +489,12 @@ play)
     # then names another process or none).
     (
         trap - EXIT
+        case "$FILE" in
+        *.ffconcat) set -- -f concat -safe 0 -i "$PLAYLIST" ;;
+        *) set -- -ss "$START" -i "$FILE" ;;
+        esac
         "$FFMPEG" -nostdin -y -v error -progress "$PFIFO" -stats_period 0.2 \
-            -threads 2 -filter_threads 1 -ss "$START" -i "$FILE" \
+            -threads 2 -filter_threads 1 "$@" \
             -filter:a "atempo=$SPEED" -f s16le -ar "$RATE" -ac "$CH" "$FIFO" \
             >/dev/null 2>&1 &
         me=$!
@@ -400,7 +506,13 @@ play)
         lock "$(sh -c 'echo $PPID')"
         if [ "$(pid_from "$FFPID")" = "$me" ]; then
             sleep_off
-            if [ "$rc" = 0 ]; then
+            # a missing part ends the sound the way the end of the book does
+            heard=$(sed -n 's/^out_time_us=\([0-9]*\)$/\1/p' "$PROGF" 2>/dev/null | tail -n 1)
+            heard=$(awk -v a="$START" -v s="$SPEED" -v o="${heard:-0}" 'BEGIN { printf "%.2f", a + s * o / 1000000 + 0.5 }')
+            if [ "$rc" = 0 ] && ! part_there "$FILE" "$heard"; then
+                echo part_missing > "$ERRORF"
+                set_status error
+            elif [ "$rc" = 0 ]; then
                 set_status ended
             else
                 echo ffmpeg_failed > "$ERRORF"
@@ -410,6 +522,25 @@ play)
         fi
         unlock
     ) >/dev/null 2>&1 &
+    # silence without an end is the worst of errors: say so instead
+    (
+        trap - EXIT
+        n=0
+        while [ "$n" -lt "$SOUND_WAIT" ]; do
+            sleep 1
+            n=$((n + 1))
+            [ "$(pid_from "$GSTPID")" = "$gst" ] || exit 0
+            grep -q '=[0-9]*[1-9]' "$PROGF" 2>/dev/null && exit 0
+        done
+        lock "$(sh -c 'echo $PPID')"
+        if [ "$(pid_from "$GSTPID")" = "$gst" ] && [ "$(cat "$STATUSF")" = playing ]; then
+            sleep_off
+            kill_stream
+            echo no_sound > "$ERRORF"
+            set_status error
+        fi
+        unlock
+    ) >/dev/null 2>&1 </dev/null &
     ;;
 pause)
     sleep_off
@@ -496,11 +627,42 @@ keep)
     eq_now > "$BASE/keep.$$" && cat "$BASE/keep.$$" > "$EQ_KEEP" 2>/dev/null
     rm -f "$BASE/keep.$$"
     ;;
+bton) bt_switch 1 ;;
+btoff) bt_switch 0 ;;
+btscan) lipc-set-prop -i com.lab126.btfd DiscoverA2DP "$([ "${2:-1}" = 0 ] && echo 0 || echo 1)" >/dev/null 2>&1 ;;
+btlist)
+    st=$(bt_state)
+    echo "state ${st:-?}"
+    case "$st" in 1|2)
+        bt_devices ListPaired paired 1
+        bt_devices ListDiscovered found 0 ;;
+    esac
+    ;;
+btconnect|btdisconnect|btpair|btforget)
+    bt_address "${2:-}" || { echo "$1: an address like 00:11:22:33:44:55" >&2; exit 2; }
+    case "$1" in
+    btconnect) bt_connect "$2" ;;
+    btdisconnect) lipc-set-prop -s com.lab126.btfd Disconnect "$2" >/dev/null 2>&1 ;;
+    btforget) lipc-set-prop -s com.lab126.btfd Unbond "$2" >/dev/null 2>&1 ;;
+    btpair)
+        lipc-set-prop -i com.lab126.btfd DiscoverA2DP 0 >/dev/null 2>&1
+        lipc-set-prop -s com.lab126.btfd Bond "$2" >/dev/null 2>&1
+        # once paired it is connected to
+        until=$(( $(date +%s) + 25 ))
+        while [ "$(date +%s)" -le "$until" ]; do
+            sleep 1
+            [ -n "$(bt_devices ListPaired paired 1 | awk -v a="$2" '$2 == a { print 1 }')" ] || continue
+            sleep 2
+            bt_connect "$2"
+            break
+        done ;;
+    esac
+    ;;
 radios)
     echo "wifi=$(lipc-get-prop com.lab126.wifid enable 2>/dev/null) cm=$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null) bt=$(bt_state)"
     ;;
 *)
-    echo "usage: coreader_player.sh play|pause|resume|stop|findaudio|listen|unlisten|wifioff|wifion|radios|headphones|sleep|volume|eq|keep ..." >&2
+    echo "usage: coreader_player.sh play|pause|resume|stop|findaudio|listen|unlisten|wifioff|wifion|radios|headphones|sleep|volume|eq|keep|bton|btoff|btlist|btscan|btconnect|btdisconnect|btpair|btforget ..." >&2
     exit 2
     ;;
 esac

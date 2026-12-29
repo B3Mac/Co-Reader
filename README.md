@@ -1,12 +1,17 @@
 <p align="center"><img src="assets/icon.png" width="160" alt="An open book with a play button and a sound wave"></p>
-<h1 align="center">Co-Reader</h1>
+<h1 align="center">Immersive Reader</h1>
 <p align="center">Listen to an audiobook on your Kindle while the page follows the narrator.</p>
 
-![Three e-reader screens: a page with the sentence being read underlined, the player, and the volume with the equalizer](docs/hero.png)
+![Three e-reader screens: a page with the sentence being read underlined, the player, and the home screen](docs/hero.png)
+
+<p align="center">
+  <a href="docs/demo.mp4"><img src="docs/demo.gif" width="400" alt="A page of Alice in Wonderland. The underline moves from sentence to sentence, then a tap opens the player"></a><br>
+  <a href="docs/demo.mp4"><b>▶ 20 seconds with sound</b></a>
+</p>
 
 ## About
 
-**Co-Reader turns a jailbroken Kindle into a book that reads itself to you.** You bring an
+**Immersive Reader turns a jailbroken Kindle into a book that reads itself to you.** You bring an
 ebook and its audiobook. The Kindle plays the audiobook through Bluetooth headphones and,
 as the narrator speaks, underlines the sentence being read and turns the pages. You can
 read along, look away and find your place again, or fall asleep and pick up where you
@@ -14,23 +19,30 @@ drifted off.
 
 Some Kindles can highlight along with a computer voice (Assistive Reader). With the real
 audiobook and its narrator, Amazon offers that only in its phone and tablet apps, not on
-e-ink Kindles. Co-Reader does it on the e-ink screen, with books and audiobooks you already
-have, and everything runs on the Kindle itself: no phone, no server, no account.
+e-ink Kindles. Immersive Reader does it on the e-ink screen, with books and audiobooks you already
+have, and everything runs on the Kindle itself: no phone, no server, no account. If you do
+have an Audiobookshelf server, your place stays the same on the Kindle and on your phone.
 
-**What it is:** a plugin for [KOReader](https://github.com/koreader/koreader), the free
+**What it is:** two plugins for [KOReader](https://github.com/koreader/koreader), the free
 reading app for e-readers. You need a jailbroken Kindle with KOReader on it.
 
 **What it is not:** it does not work on a Kindle that isn't jailbroken, does not come with
 books, and does not remove copy protection.
 
-**Where it comes from:** it is built on
-[aloudsync](https://github.com/baltov/aloudsync), which does the hard part, playing on a
-Kindle and finding the narrator's place in the text. Co-Reader adds a player you can use
-without menus, a safer volume control, an equalizer and a sleep timer.
+**Where it comes from:** it stands on two other projects.
+
+- **The design is [Folyux](https://github.com/LuffyxChan/folyux) by LuffyxChan**: the home
+  screen, the library, the settings pages and the whole look. If you like how this looks,
+  that is their work. Go and give Folyux a star, and use it if you mostly read, or read manga.
+- **The reading along is [aloudsync](https://github.com/baltov/aloudsync) by baltov**, which
+  does the hard part: playing on a Kindle and finding the narrator's place in the text.
+
+Immersive Reader puts the two together and adds a player you can use without menus, a safer
+volume control, an equalizer, a sleep timer, a Bluetooth page and Audiobookshelf.
 
 > [!WARNING]
 > **Take your headphones off the first time you press Play.** A Kindle's own
-> volume can go far above full level (see [Sound](#sound)). Co-Reader is built to
+> volume can go far above full level (see [Sound](#sound)). Immersive Reader is built to
 > stay well below that, but it has been tested on **one** Kindle only, a
 > Paperwhite 11th generation. This is a hobby project for jailbroken devices: use
 > it at your own risk.
@@ -46,10 +58,18 @@ without menus, a safer volume control, an equalizer and a sleep timer.
   pauses. Press Play for 15 more, or pick 30, 45, 60 or off.
 - **Volume from silent up,** in small steps that match what you hear.
 - **Six-band equalizer:** 100, 250, 630, 1.6k, 4k and 10k Hz, ±12 dB.
-- **A simple swipe-up menu** in place of KOReader's: orientation, brightness and
-  warmth, sound, exit. The full one is still there (see [Use](#use)).
+- **A faint, normal or bold underline,** whichever you like to read with.
+- **A home screen and a library** in place of KOReader's file list, with "Listen" on the
+  book you are in.
+- **A simple swipe-up menu** in place of KOReader's: book, light, sound, headphones,
+  rotation, underline, exit. All of KOReader's options are still there (see [Use](#use)).
+- **A quiet page.** Only the page number, at the bottom left. The time shows when you tap, in
+  the corner of the panel, and the Kindle's own clock stays off the page.
+- **Your place, everywhere.** With an [Audiobookshelf](https://www.audiobookshelf.org)
+  server, stop on your phone and go on with the Kindle, or the other way round.
+  Reading on without the audio counts too. See [Audiobookshelf](#audiobookshelf).
 - **Speed** from 0.8× to 2× without changing the narrator's voice.
-- **A tile in the Kindle's library** that opens your book straight away.
+- **A tile in the Kindle's library** that opens the home screen.
 - Works with the play/pause button on your headphones, and reconnects them when
   the Kindle has dropped them.
 
@@ -57,35 +77,44 @@ without menus, a safer volume control, an equalizer and a sleep timer.
 
 <table>
   <tr>
-    <td width="33%" valign="top"><img src="docs/reading.png" alt="A page with one sentence underlined"></td>
+    <td width="33%" valign="top"><img src="docs/home.png" alt="A book with its progress and the buttons Listen and Read"></td>
+    <td width="33%" valign="top"><img src="docs/books.png" alt="Covers in a grid"></td>
     <td width="33%" valign="top"><img src="docs/player.png" alt="The player over the lower half of the page"></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Home.</b> The book you are in. Listen goes on where you were.</td>
+    <td valign="top"><b>Books.</b> Covers or a list. “Audio” marks the books that read along.</td>
+    <td valign="top"><b>The player.</b> Tap the middle of the page. It also opens after the sleep timer.</td>
+  </tr>
+  <tr>
     <td width="33%" valign="top"><img src="docs/sound.png" alt="Volume slider and six equalizer faders"></td>
+    <td width="33%" valign="top"><img src="docs/headphones.png" alt="Bluetooth switch and a list of headphones"></td>
+    <td width="33%" valign="top"><img src="docs/underline.png" alt="Three thicknesses: faint, normal, bold"></td>
   </tr>
   <tr>
-    <td valign="top"><b>Reading along.</b> The sentence being read is underlined.</td>
-    <td valign="top"><b>The player.</b> Tap the middle of the page. It also opens with the book and after the sleep timer.</td>
-    <td valign="top"><b>Sound.</b> Swipe up. Volume and equalizer, heard as you move them.</td>
+    <td valign="top"><b>Sound.</b> Volume and equalizer, heard as you move them.</td>
+    <td valign="top"><b>Headphones.</b> Connect or pair without leaving the book.</td>
+    <td valign="top"><b>Underline.</b> Faint, normal or bold.</td>
   </tr>
   <tr>
+    <td width="33%" valign="top"><img src="docs/book.png" alt="Page slider, contents, find, notes, text, settings"></td>
     <td width="33%" valign="top"><img src="docs/light.png" alt="Brightness and warmth sliders"></td>
-    <td width="33%" valign="top"><img src="docs/orientation.png" alt="Four orientations, one or two columns"></td>
-    <td width="33%" valign="top"><img src="docs/exit.png" alt="A button to go back to the Kindle"></td>
+    <td width="33%" valign="top"><img src="docs/rotate.png" alt="Four orientations, one or two columns"></td>
   </tr>
   <tr>
-    <td valign="top"><b>Light.</b> Brightness and warmth.</td>
-    <td valign="top"><b>Orientation.</b> Any way up, one or two columns.</td>
-    <td valign="top"><b>Exit.</b> Pauses, keeps your place and goes back to the Kindle.</td>
+    <td valign="top"><b>Book.</b> Swipe up. Pages, contents, search, notes, text size.</td>
+    <td valign="top"><b>Light.</b> Brightness, warmth and night mode.</td>
+    <td valign="top"><b>Rotate.</b> Any way up, one or two columns.</td>
   </tr>
 </table>
 
-<img src="docs/tile.png" width="150" align="right" alt="The Co-Reader tile">
+<img src="docs/tile.png" width="150" align="right" alt="The Immersive Reader tile">
 
-**In your library.** Co-Reader puts this tile next to your books. It opens the book you
-read last with the player ready, so it is two taps from the Kindle's home screen to
-listening.
+**In your library.** Immersive Reader puts this tile next to your books. It opens the home
+screen, where Listen goes on with the book you were in.
 
-The pictures are from KOReader on a computer, at the resolution of a Paperwhite 11th
-generation. The frames are drawn.
+The pictures and the video are from the real app, running in KOReader on a computer at the
+resolution of a Paperwhite 11th generation. The frames are drawn.
 
 <br clear="right">
 
@@ -97,12 +126,16 @@ generation. The frames are drawn.
   v2025.08-125. aloudsync was tested on the same model with firmware 5.19.2.
 - For the library tile:
   [scriptlet support](https://kindlemodding.org/kindle-dev/scriptlets.html).
-- Bluetooth headphones paired with the Kindle.
+- Bluetooth headphones. Pair them in the Kindle's settings, or in the headphones tab.
 - The book as an EPUB and the audiobook, of the same edition and without DRM.
 
 ## Install
 
-1. Download `co-reader-kindle.zip` from the [Releases](../../releases) page, or
+**Step by step, from a bare Kindle to listening: [docs/GUIDE.md](docs/GUIDE.md).** Or let an AI
+assistant do the computer part: point it at this repository, [AGENTS.md](AGENTS.md) is written for
+it. In short:
+
+1. Download `immersive-reader-kindle.zip` from the [Releases](../../releases) page, or
    build it yourself (see [Development](#development)).
 2. Close KOReader. Connect the Kindle to a computer and unzip the file at the top
    level of its storage, the folder that holds `documents`.
@@ -110,8 +143,8 @@ generation. The frames are drawn.
    the EPUB: `The Book.epub` goes with `The Book.m4b`. If it is longer than about
    10 hours, [cut it into parts](#long-audiobooks) first.
 4. Copy the book's timing files to `koreader/settings/coreader` (see below).
-5. Open the book in KOReader once. From then on the **Co-Reader** tile in your
-   library opens it.
+5. Put the EPUB in a folder named `Books` on the Kindle and tap the **Immersive Reader** tile
+   in your library.
 
 Coming from aloudsync? Remove `koreader/plugins/aloudsync.koplugin` first, as the
 two would both answer your taps, and move your timing files from
@@ -122,22 +155,22 @@ two would both answer your taps, and move your timing files from
 They say when each word of the book is heard. Without them the audiobook plays,
 but the page does not follow. You make them once per book.
 
-**From the audiobook, on a Mac.** The audiobook is transcribed on your own
+**From the audiobook.** The audiobook is transcribed on your own
 computer with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and matched
 to the book's text:
 
 ```sh
-brew install whisper-cpp ffmpeg
-make install                       # puts coreader-build in ~/.local/bin
-coreader-build "The Book.epub" "The Book.m4b"
+bin/coreader-build "The Book.epub" "The Book.m4b"
 ```
 
-This writes `The Book.words.txt` and `The Book.words.bin` next to the EPUB, and a
-report. Above 90 % of words found, the page follows well. Much less usually means
-that the EPUB and the audiobook are different editions. The speech model (141 MB)
-is downloaded once. For other languages add `--model base --lang de`. It should
-also work on Linux with `whisper-cli` and `ffmpeg` installed, but that has not been
-tried.
+This needs `ffmpeg` and `whisper-cli`: `brew install whisper-cpp ffmpeg` on a Mac; for Linux and
+Windows (WSL) see [the guide](docs/GUIDE.md#3-make-the-timing-file). It writes
+`The Book.words.txt` and `The Book.words.bin` next to the EPUB, and a report. Above 90 % of words
+found, the page follows well. Much less usually means that the EPUB and the audiobook are different
+editions. The speech model (141 MB) is downloaded once. For other languages add
+`--model base --lang de`. `tools/check_timing.py` checks the result. The format is two simple
+files, described in [AGENTS.md](AGENTS.md#the-timing-file-the-part-that-needs-care), so other
+tools can make them too.
 
 **From BookBridge.** If you already run
 [BookBridge](https://github.com/cporcellijr/bookbridge) with Audiobookshelf, its
@@ -154,7 +187,8 @@ tools/split-audio.sh "The Book.m4b"
 ```
 
 Copy the folder it makes to `audiobooks` on the Kindle. The first part, `p000`, must
-always be there. The others can be added as you go.
+always be there. The others can be added as you go; Immersive Reader says so when it comes to one
+that is missing.
 
 ## Use
 
@@ -163,20 +197,75 @@ always be there. The others can be added as you go.
 | Tap the middle of the page | Pause, and the player |
 | Tap the left or right side | Previous or next page |
 | Hold a word, "Play from here" | The audio from that word |
-| Swipe up from the bottom | Orientation, light, sound, exit |
-| Tap the top | KOReader's own menu |
+| Swipe up from the bottom | Book, light, sound, headphones, rotate, underline, exit |
+| Tap the top | Light, night mode, Wi-Fi and the settings |
 
-- **Font, margins and the rest** are in the top menu, second tab, under "Font,
-  margins and all other book settings". "Simple swipe-up menu" below it brings
-  KOReader's own bottom menu back.
-- **More settings** (following, underline or grey, Wi-Fi off with Bluetooth on, the
-  audiobook's path) are in the top menu, tools tab, under "Audiobook (Co-Reader)".
+- **Settings** has the everyday ones on a few pages, and a search. KOReader's other options are
+  under "More options" of the same page.
+- **Settings, Listening** has Audiobookshelf, following the voice, and how the sentence is
+  shown: underlined, on grey, or not at all.
+- **Headphones** has the Kindle's Bluetooth switch, connects headphones it knows and pairs
+  new ones. If the headphones go, the book pauses.
+- **Open it from its tile.** The tile also switches off the Kindle's status bar, which would
+  paint its clock over the page with some versions of KOReader, and brings it back on exit.
 - **The sleep timer** goes back to 15 minutes each time you open a book.
-- **Exit** pauses the audio and keeps your place until the Kindle is restarted.
+- **Exit** pauses the audio and keeps your place, also when the Kindle is restarted.
+- **Play** goes on from your place, whatever page is showing. "Play this page" starts at the
+  page you see.
+
+## Audiobookshelf
+
+Optional. Immersive Reader keeps your place the same on the Kindle and on your
+[Audiobookshelf](https://www.audiobookshelf.org) server, and so in its apps.
+
+<img src="docs/sync.png" width="300" align="right" alt="The player, in step with Audiobookshelf">
+
+- **You listened on your phone:** the Kindle goes to that place, when the book is opened,
+  when the Kindle wakes up, and before every Play. "Back to…" undoes it.
+- **You listened on the Kindle:** the server is told about once a minute, on every pause,
+  when the sleep timer ends, on Exit and when the Kindle goes to sleep.
+- **You read on without the audio:** the audiobook moves along. Leafing about does not
+  count: a page has to be open for 12 seconds, and somewhere else in the book three pages
+  in a row.
+- **Both have moved:** what you are listening to counts, otherwise the place further on in the
+  book. "Back to…" undoes that. If the two have never met before, the player shows both places
+  and you choose.
+- **All in the background:** nothing opens or pops up. How it stands is one line in the player.
+- **A few seconds apart is the same place.** Tools such as BookBridge move the server's place a
+  little after every save.
+- **No Wi-Fi:** the place is kept and sent later.
+
+### Setting it up
+
+1. Open the book. The player has the button "Sign in to Audiobookshelf"; it is also in
+   Settings, Listening. Type the address of your server, such as `http://192.168.1.10:13378`,
+   and the name and password you listen with.
+2. That is all. The book is found by its title and length. If there is a doubt, choose it in
+   the same menu.
+
+Name and password are not kept. Immersive Reader makes an API key named "Immersive Reader" and keeps that
+(an account that may not make keys uses the token Audiobookshelf gives it). The key is plain
+text on the Kindle, where anyone who connects it to a computer can read it, so an account that
+is no administrator is the better choice. A key can be deleted in Audiobookshelf at any time,
+under Settings, API Keys.
+
+You can also make a key there yourself (Audiobookshelf 2.26 or later) and put it on the Kindle
+in the text file `koreader/settings/coreader/audiobookshelf.txt`:
+
+```
+server = http://192.168.1.10:13378
+key = the key you made
+```
+
+With an `http://` address the password and the key travel unencrypted, so use that at home only. An
+`https://` address needs a certificate that browsers accept. The audiobook on the Kindle has to
+be the same recording as the one on the server. Tested with Audiobookshelf 2.36.1.
+
+<br clear="right">
 
 ## Sound
 
-The Kindle's own volume is a poor control, so Co-Reader does not use it as one.
+The Kindle's own volume is a poor control, so Immersive Reader does not use it as one.
 These are the levels of a Paperwhite 11th generation, from the table in its mixer:
 
 | Kindle volume | Level | |
@@ -193,7 +282,7 @@ There is nothing between silent and 10 %. It is also set in steps of 10 % but re
 percent, so a script that asks for "25" gets 80 %. **Do not set
 `com.lab126.audiomgrd speakerVolume` by hand with headphones on.**
 
-Co-Reader holds the Kindle at 20 % while it plays and does the volume itself, in a
+Immersive Reader holds the Kindle at 20 % while it plays and does the volume itself, in a
 small program (`gain/pcmgain.c`) that sits before the Kindle's mixer:
 
 - 100 is the Kindle's 20 %, 50 is half as loud, 0 is silent.
@@ -203,22 +292,26 @@ small program (`gain/pcmgain.c`) that sits before the Kindle's mixer:
 - Every start begins with a moment of silence, because the Kindle's mixer starts new
   sound at full level.
 
+The Kindle's Bluetooth drops the headphones 20 minutes after they connected unless its own
+player says that it is playing. Immersive Reader says so in its place, for as long as it plays.
+
 Other Kindles may have other levels. Please
 [say so](../../issues) if yours sounds different.
 
 ## Limits
 
 - Following needs a reflowable book (EPUB, FB2), not a PDF, and text in Latin letters.
-- The place is not sent anywhere: a phone or an Audiobookshelf server does not know
-  where you stopped.
+- Audiobookshelf gets your place, but not how long you listened: its statistics do not
+  count time on the Kindle.
 - The delay inside your headphones is not taken into account, and it differs between
   models.
-- Page following was made for one Kindle's timing and checks the place once a second.
+- Page following was made for one Kindle's timing and checks the place once a second, so the
+  underline can trail the voice by up to about a second.
 
 ## Remove
 
 Delete these from the Kindle: `koreader/plugins/coreader.koplugin`,
-`koreader/settings/coreader`, `co-reader` and `documents/Co-Reader.sh`.
+`koreader/plugins/immersive.koplugin`, `koreader/settings/coreader`, `co-reader` and `documents/Immersive Reader.sh`.
 
 ## How it works
 
@@ -231,21 +324,25 @@ decode,    volume,
 speed      equalizer
 ```
 
-The plugin makes no network connections. The sleep timer lives in the player, so it
+The plugin connects to nothing but your own Audiobookshelf server, and only when you have set
+it up (`coreader_abs.sh`, with the rules in `coreader_sync.lua`). The sleep timer lives in the player, so it
 fires whatever KOReader is doing.
 
 ## Development
 
 ```sh
 make test    # needs luajit, ffmpeg, a C compiler, and gawk or busybox as awk
-make dist    # builds dist/co-reader-kindle.zip; needs gcc-arm-linux-gnueabihf
+make dist    # builds dist/immersive-reader-kindle.zip; needs gcc-arm-linux-gnueabihf
 ```
 
-- `plugin/coreader.koplugin/`: the plugin. `coreader_ui.lua` has the sliders and the
-  sheet they sit on, `coreader_panels.lua` the player and the swipe-up menu.
+- `plugin/coreader.koplugin/`: the player. It also works without the other plugin, with
+  plainer panels of its own (`coreader_panels.lua`).
+- `plugin/immersive.koplugin/`: the home screen, library, settings and panels. The files named
+  `folyux_*` come from Folyux, see `ORIGIN.md` there.
 - `gain/pcmgain.c`: volume and equalizer. `tests/test_gain.py` measures them.
 - `tools/build-ffmpeg.sh`: a 2 MB audio-only ffmpeg from a pinned version of FFmpeg's
   source.
+- `bin/coreader-build`, `tools/build_sync.py`: the timing files. `tools/check_timing.py` checks one.
 - `tools/package.py`: the zip. It can also include timing files and audiobooks for your
   own use.
 - `.github/workflows/build.yml` tests every change and builds the zip. Publishing a
@@ -253,14 +350,30 @@ make dist    # builds dist/co-reader-kindle.zip; needs gcc-arm-linux-gnueabihf
 
 ## Credits and licence
 
-MIT, see [LICENSE](LICENSE). Built on [aloudsync](https://github.com/baltov/aloudsync)
-by the aloudsync authors (MIT): the first commit here is their code, so the changes can be
-seen from there.
+**Design and interface: [Folyux](https://github.com/LuffyxChan/folyux) by LuffyxChan,
+AGPL-3.0.** The home screen, the library, the settings and the look come from there. Taken from
+commit [`0150340`](https://github.com/LuffyxChan/folyux/commit/015034011708dcfbd8307b19e1002bf887615987)
+and changed for listening; its updater, phone upload, manga parts and PIN lock are left out.
+Folyux's author has nothing to do with this app, so please report its bugs here, not there.
+
+**Player and reading along: [aloudsync](https://github.com/baltov/aloudsync) by the aloudsync
+authors, MIT.** The first commit here is their code, so the changes can be seen from there.
+
+**Everything runs in [KOReader](https://github.com/koreader/koreader),** AGPL-3.0.
+
+| Part | Licence |
+|---|---|
+| `plugin/immersive.koplugin/` (interface, from Folyux) | [AGPL-3.0](plugin/immersive.koplugin/LICENSE) |
+| Everything else here, including the player | [MIT](LICENSE) |
+
+The app as a whole, with both parts together, is under the AGPL-3.0.
 
 The release zip contains [FFmpeg](https://ffmpeg.org/) n6.1.1, under the LGPL 2.1 or
 later. Its source is attached to each release, and `tools/build-ffmpeg.sh` is how it was
 built. The equalizer follows Robert Bristow-Johnson's Audio EQ Cookbook. The text in the
-pictures is from *Alice's Adventures in Wonderland*, in the public domain.
+pictures is from *Alice's Adventures in Wonderland*, and the voice in the video is Peter
+Yearsley's [recording for LibriVox](https://archive.org/details/alice_wonderland_0711_librivox).
+Both are in the public domain.
 
-Not affiliated with Amazon, Audible, KOReader or Audiobookshelf. Kindle is a trademark of
-Amazon.
+Not affiliated with Amazon, Audible, KOReader, Folyux or Audiobookshelf, nor with Microsoft's
+reading tool of the same name. Kindle is a trademark of Amazon.

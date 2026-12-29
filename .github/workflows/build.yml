@@ -28,9 +28,9 @@ jobs:
         run: GAIN="qemu-arm-static dist/pcmgain-armhf" python3 -W ignore tests/test_gain.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: co-reader
+          name: immersive-reader
           path: |
-            dist/co-reader-kindle.zip
+            dist/immersive-reader-kindle.zip
             dist/ffmpeg-n6.1.1-source.tar.xz
 
   attach:
@@ -46,5 +46,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name co-reader --dir files
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name immersive-reader --dir files
           gh release upload "$TAG" files/* --repo "$GITHUB_REPOSITORY" --clobber

@@ -7,7 +7,9 @@ ARMFLAGS = -static -march=armv7-a -mfpu=vfpv3-d16
 
 test: gain/pcmgain-host
 	luajit tests/lua/run.lua
+	luajit tests/lua/sync.lua
 	luajit tests/lua/smoke.lua
+	luajit tests/lua/shell.lua
 	sh tests/test_player.sh
 	sh tests/test_split.sh
 	python3 -m unittest discover -s tests
@@ -31,7 +33,7 @@ dist/ffmpeg-armhf:
 
 # everything for the Kindle in one zip, and FFmpeg's source to go with it
 dist: dist/pcmgain-armhf dist/ffmpeg-armhf
-	python3 tools/package.py dist/co-reader-kindle.zip --gain dist/pcmgain-armhf --ffmpeg dist/ffmpeg-armhf
+	python3 tools/package.py dist/immersive-reader-kindle.zip --gain dist/pcmgain-armhf --ffmpeg dist/ffmpeg-armhf
 
 clean:
 	rm -rf dist gain/pcmgain-host

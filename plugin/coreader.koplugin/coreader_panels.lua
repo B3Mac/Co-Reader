@@ -1,6 +1,6 @@
 -- The two sheets of the plugin: the player, opened by a tap in the middle of
 -- the page, and the quick settings that take the place of KOReader's own
--- bottom menu: orientation, light, volume.
+-- bottom menu: orientation, light, volume, headphones, exit.
 
 local Device = require("device")
 local Event = require("ui/event")
@@ -128,6 +128,43 @@ local function audioTab(sheet, plugin, width, _)
     }
 end
 
+-- Bluetooth: the Kindle's own screen for it cannot be opened from here
+local function headphonesTab(plugin, width, _)
+    local bt = plugin:btRead()
+    local function device(d, below, callback)
+        return ui.row({ {
+            widget = ui.text(d.name, 17, true, width - ui.px(24)), text = below, text_size = 14, callback = callback,
+        } }, width, ui.px(58), { border = 1 })
+    end
+    local out = { ui.text(plugin.bt_note or "Bluetooth headphones", 18, true, width), ui.span(10) }
+    out[#out + 1] = ui.row({
+        { text = "On", selected = bt.on, callback = function() plugin:btSwitch(true) end },
+        { text = "Off", selected = not bt.on, callback = function() plugin:btSwitch(false) end },
+    }, width, ui.px(48))
+    if plugin.bt_busy and not plugin.bt_busy.addr then
+        out[#out + 1] = ui.span(10)
+        out[#out + 1] = ui.text(plugin.bt_busy.text, 15, false, width)
+    end
+    if not bt.on then return out end
+    for _i, d in ipairs(bt.paired) do
+        local busy = plugin.bt_busy and plugin.bt_busy.addr == d.addr and plugin.bt_busy.text
+        out[#out + 1] = ui.span(10)
+        out[#out + 1] = device(d, busy or d.connected and "Connected. Tap to disconnect" or "Tap to connect",
+            function() plugin:btTap(d) end)
+    end
+    for _i, d in ipairs(bt.found) do
+        local busy = plugin.bt_busy and plugin.bt_busy.addr == d.addr and plugin.bt_busy.text
+        out[#out + 1] = ui.span(10)
+        out[#out + 1] = device(d, busy or "New. Tap to pair", function() plugin:btTap(d) end)
+    end
+    out[#out + 1] = ui.span(10)
+    out[#out + 1] = ui.row({ {
+        text = plugin:btScanning() and "Looking… put the headphones in pairing mode" or "Look for new headphones",
+        callback = function() plugin:btScan() end,
+    } }, width, ui.px(44), { border = 1 })
+    return out
+end
+
 local function exitTab(sheet, plugin, width, _)
     return {
         ui.row({ {
@@ -140,6 +177,8 @@ local function exitTab(sheet, plugin, width, _)
     }
 end
 
+M.HEADPHONES, M.EXIT = 4, 5
+
 function M.openQuick(plugin, reader, _)
     local sheet
     sheet = ui.Sheet:new{
@@ -147,20 +186,21 @@ function M.openQuick(plugin, reader, _)
         on_close = function() plugin.quick_sheet = nil end,
         build = function(this, width)
             -- it never opens on Exit
-            if this.fresh ~= false and plugin.quick_tab == 4 then plugin.quick_tab = nil end
+            if this.fresh ~= false and plugin.quick_tab == M.EXIT then plugin.quick_tab = nil end
             this.fresh = false
             local tab = plugin.quick_tab or 2
             local out
             if tab == 1 then out = orientationTab(this, reader, width, _)
             elseif tab == 2 then out = lightTab(width, _)
             elseif tab == 3 then out = audioTab(this, plugin, width, _)
+            elseif tab == M.HEADPHONES then out = headphonesTab(plugin, width, _)
             else out = exitTab(this, plugin, width, _) end
             out[#out + 1] = ui.span(14)
             out[#out + 1] = ui.line(width, 1)
             out[#out + 1] = ui.span(6)
             local tabs = {
                 { widget = IconWidget:new{ icon = "appbar.rotation", width = ui.px(32), height = ui.px(32) } },
-                { icon = "sun_big" }, { icon = "vol_big" }, { icon = "exit" },
+                { icon = "sun_big" }, { icon = "vol_big" }, { icon = "headphones" }, { icon = "exit" },
             }
             for i, t in ipairs(tabs) do
                 t.selected = i == tab
@@ -168,6 +208,7 @@ function M.openQuick(plugin, reader, _)
                     if plugin.quick_tab == i then return end
                     plugin.quick_tab = i
                     this:rebuild()
+                    if i == M.HEADPHONES then plugin:btWatch() end
                 end
             end
             plugin.quick_tab = tab
@@ -186,6 +227,7 @@ local function minutes(s) return math.max(1, math.ceil(s / 60)) end
 function M.playerTitle(plugin, _, clock)
     local st, t = plugin:status(), plugin:audioSeconds()
     if plugin.starting then return _("Starting…") end
+    if plugin.waiting then return "Checking Audiobookshelf…" end
     if st == "playing" then
         local left = plugin:sleepLeft()
         if left then return T(_("%1 · pauses in %2 min"), clock(t or 0), minutes(left)) end
@@ -194,7 +236,36 @@ function M.playerTitle(plugin, _, clock)
         if plugin:pausedByTimer() then return T(_("%1 · paused by the sleep timer"), clock(t or 0)) end
         return T(_("%1 · paused"), clock(t or 0))
     end
+    if plugin.place and plugin.place.from ~= "page" then
+        return T("Goes on at %1", clock(plugin:startPlace()))
+    end
     return _("Plays from this page")
+end
+
+-- how the place and Audiobookshelf get along; nil when it is not set up
+function M.syncText(plugin, clock)
+    local s = plugin.syncer
+    if not s then return nil end
+    if s.off then return "Audiobookshelf is switched off" end
+    if s.there then return "Audiobookshelf is somewhere else. Go on at:" end
+    if s.before and s.status == "ok" then return "Moved here from Audiobookshelf" end
+    local texts = {
+        new = "Checking Audiobookshelf…",
+        -- a look now and then is nobody's business
+        checking = s.checked_at and "In step with Audiobookshelf" or "Checking Audiobookshelf…",
+        ok = "In step with Audiobookshelf",
+        offline = "Audiobookshelf can't be reached; your place is sent later",
+        denied = "Audiobookshelf did not accept the key",
+        tls = "The connection to Audiobookshelf is not secure",
+        setup = "The Audiobookshelf address or key is not right",
+        unlinked = "Which Audiobookshelf book is this? See the menu",
+    }
+    return texts[s.status] or "Audiobookshelf answered with an error" .. (s.error and " (" .. s.error .. ")" or "")
+end
+
+-- everything the player shows that can change by itself
+function M.shown(plugin, _, clock)
+    return M.playerTitle(plugin, _, clock) .. "|" .. (M.syncText(plugin, clock) or "")
 end
 
 function M.openPlayer(plugin, _, clock, speeds)
@@ -208,12 +279,11 @@ function M.openPlayer(plugin, _, clock, speeds)
         on_close = function() plugin.player_sheet = nil end,
         build = function(this, width)
             local playing = plugin:status() == "playing" and not plugin.starting
-            this.shown_title = M.playerTitle(plugin, _, clock)
+            this.shown_title = M.shown(plugin, _, clock)
             local out = {
                 ui.text(plugin:docStem() or "", 18, true, width),
                 ui.span(2),
-                ui.text(this.shown_title, 16, false, width),
-                ui.span(12),
+                ui.text(M.playerTitle(plugin, _, clock), 16, false, width),
                 ui.row({
                     { icon = "back", text = _("30 sec"), callback = function() plugin:panelSeek(-1) end },
                     { icon = playing and "pause" or "play", icon_size = 56,
@@ -232,6 +302,37 @@ function M.openPlayer(plugin, _, clock, speeds)
                     { text = _("Play this page"), callback = function() plugin:panelPlayPage() end },
                 }, width, ui.px(52), { border = 1 }),
             }
+            -- under the title: how it stands with Audiobookshelf
+            local s, extra = plugin.syncer, { ui.span(12) }
+            local line = M.syncText(plugin, clock)
+            if line then
+                extra = { ui.span(2), ui.text(line, 15, false, width), ui.span(10) }
+                local boxes
+                if s.there then
+                    boxes = {
+                        { text = clock(s.there) .. " (Audiobookshelf)", callback = function() plugin:chooseAbs("there") end },
+                        { text = clock(s.state.here or 0) .. " (Kindle)", callback = function() plugin:chooseAbs("here") end },
+                    }
+                elseif s.before and s.status == "ok" and not s.off then
+                    boxes = { { text = "Back to " .. clock(s.before), callback = function() plugin:undoAbs() end } }
+                end
+                if not s.off and (s.status == "denied" or s.status == "setup") then
+                    boxes = { { text = "Sign in again", callback = function() plugin:showSignIn() end } }
+                end
+                if boxes then
+                    extra[#extra + 1] = ui.row(boxes, width, ui.px(52), { border = 1 })
+                    extra[#extra + 1] = ui.span(10)
+                end
+            end
+            if not s and plugin:wantsSignIn() then
+                extra = {
+                    ui.span(10),
+                    ui.row({ { text = "Sign in to Audiobookshelf", callback = function() plugin:showSignIn() end } },
+                        width, ui.px(52), { border = 1 }),
+                    ui.span(10),
+                }
+            end
+            for i, w in ipairs(extra) do table.insert(out, 3 + i, w) end
             local items = {}
             if this.choosing == "speed" then
                 for _i, v in ipairs(speeds) do
