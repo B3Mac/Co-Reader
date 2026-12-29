@@ -323,7 +323,10 @@ function SECTIONS.listen(self, add)
             local Home = require("folyux_home")
             if Home.instance then Home.instance:open("sound") end
         end }
-        add{ id = "listen_note", text = "Audiobookshelf", note = "Open a book with an audiobook to set it up", value = "", callback = function() end }
+        add{ id = "server", text = "Books from Audiobookshelf", note = "Fetch them to the Kindle, and keep your place the same on your phone", words = "download sync server phone sign in login", callback = function()
+            self:closeAll()
+            require("immersive_server").open(ui)
+        end }
     end
 end
 

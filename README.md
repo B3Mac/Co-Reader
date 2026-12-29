@@ -68,6 +68,9 @@ volume control, an equalizer, a sleep timer, a Bluetooth page and Audiobookshelf
 - **Your place, everywhere.** With an [Audiobookshelf](https://www.audiobookshelf.org)
   server, stop on your phone and go on with the Kindle, or the other way round.
   Reading on without the audio counts too. See [Audiobookshelf](#audiobookshelf).
+- **Books straight from your server.** Browse your Audiobookshelf library on the Kindle and
+  fetch a book with one tap: audiobook, EPUB and timing file, whatever is there. You can
+  start listening while the rest is on its way.
 - **Speed** from 0.8× to 2× without changing the narrator's voice.
 - **A tile in the Kindle's library** that opens the home screen.
 - Works with the play/pause button on your headphones, and reconnects them when
@@ -141,7 +144,8 @@ it. In short:
    level of its storage, the folder that holds `documents`.
 3. Copy the audiobook to `audiobooks` on the Kindle and give it the same name as
    the EPUB: `The Book.epub` goes with `The Book.m4b`. If it is longer than about
-   10 hours, [cut it into parts](#long-audiobooks) first.
+   10 hours, [cut it into parts](#long-audiobooks) first. With Audiobookshelf, skip this and
+   [fetch it on the Kindle](#books-from-the-server).
 4. Copy the book's timing files to `koreader/settings/coreader` (see below).
 5. Put the EPUB in a folder named `Books` on the Kindle and tap the **Immersive Reader** tile
    in your library.
@@ -243,6 +247,22 @@ Optional. Immersive Reader keeps your place the same on the Kindle and on your
 2. That is all. The book is found by its title and length. If there is a doubt, choose it in
    the same menu.
 
+### Books from the server
+
+In **Books**, tap the arrow at the top. There is what you are listening to, what is new, and all of
+the library, with a search. "Download" brings
+
+- the **audiobook**. A long M4B is cut into parts of half an hour while it comes, because the
+  Kindle can't open one of 20 or 50 hours. The part you are at comes first, so you can start
+  after a minute or two. If Wi-Fi goes, it goes on by itself later;
+- the **EPUB**, if the book has one on the server. If the book is on the Kindle already, that
+  one is used;
+- the **timing files**, if they lie next to the audiobook on the server, under any name that ends
+  in `.words.txt` and `.words.bin`. Put them there once and every Kindle gets them.
+
+It downloads as long as the app is open, also while you read or listen. The account needs the
+permission to download. "Remove the audiobook from the Kindle" makes room again; your place stays.
+
 Name and password are not kept. Immersive Reader makes an API key named "Immersive Reader" and keeps that
 (an account that may not make keys uses the token Audiobookshelf gives it). The key is plain
 text on the Kindle, where anyone who connects it to a computer can read it, so an account that
@@ -325,7 +345,8 @@ speed      equalizer
 ```
 
 The plugin connects to nothing but your own Audiobookshelf server, and only when you have set
-it up (`coreader_abs.sh`, with the rules in `coreader_sync.lua`). The sleep timer lives in the player, so it
+it up (`coreader_abs.sh`, with the rules in `coreader_sync.lua`, and `coreader_get.sh` for
+downloads). The sleep timer lives in the player, so it
 fires whatever KOReader is doing.
 
 ## Development
@@ -340,6 +361,7 @@ make dist    # builds dist/immersive-reader-kindle.zip; needs gcc-arm-linux-gnue
 - `plugin/immersive.koplugin/`: the home screen, library, settings and panels. The files named
   `folyux_*` come from Folyux, see `ORIGIN.md` there.
 - `gain/pcmgain.c`: volume and equalizer. `tests/test_gain.py` measures them.
+- `cut/m4bcut.c`: cuts a long M4B while it is being downloaded, without converting it.
 - `tools/build-ffmpeg.sh`: a 2 MB audio-only ffmpeg from a pinned version of FFmpeg's
   source.
 - `bin/coreader-build`, `tools/build_sync.py`: the timing files. `tools/check_timing.py` checks one.

@@ -3,7 +3,7 @@
 
 Usage:
     package.py out.zip [--gain pcmgain-armhf] [--ffmpeg ffmpeg-armhf]
-                       [--book-data DIR ...] [--audio FILE ...]
+                       [--cut m4bcut-armhf] [--book-data DIR ...] [--audio FILE ...]
 
 Contents:
     koreader/plugins/coreader.koplugin/   the player, always
@@ -11,6 +11,7 @@ Contents:
     documents/Immersive Reader.sh                the tile in the Kindle's library, always
     co-reader/bin/pcmgain-armhf           with --gain: the volume control
     co-reader/bin/ffmpeg-armhf            with --ffmpeg: the decoder
+    co-reader/bin/m4bcut-armhf            with --cut: cuts long audiobooks as they are fetched
     koreader/settings/coreader/NAME.*     with --book-data: every NAME.words.txt and
                                           NAME.words.bin pair (and NAME.report.txt) in DIR
     audiobooks/FILE                       with --audio
@@ -24,7 +25,7 @@ import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 PLUGINS = os.path.join(ROOT, "plugin")
-EXECUTABLE = {"coreader_player.sh", "coreader_abs.sh", "ffmpeg-armhf", "pcmgain-armhf", "Immersive Reader.sh"}
+EXECUTABLE = {"coreader_player.sh", "coreader_abs.sh", "coreader_get.sh", "m4bcut-armhf", "ffmpeg-armhf", "pcmgain-armhf", "Immersive Reader.sh"}
 STORED = (".m4b", ".m4a", ".mp3", ".ogg", ".opus")
 
 
@@ -55,7 +56,7 @@ def launcher():
         return f.read().replace("@ICON@", cover).encode()
 
 
-def build(out, ffmpeg=None, book_data=(), audio=(), gain=None):
+def build(out, ffmpeg=None, book_data=(), audio=(), gain=None, cut=None):
     items = []
     for folder, _dirs, names in sorted(os.walk(PLUGINS)):
         for n in sorted(names):
@@ -64,6 +65,8 @@ def build(out, ffmpeg=None, book_data=(), audio=(), gain=None):
     items.append((os.path.join(ROOT, "LICENSE"), "koreader/plugins/coreader.koplugin/LICENSE"))
     if gain:
         items.append((gain, "co-reader/bin/pcmgain-armhf"))
+    if cut:
+        items.append((cut, "co-reader/bin/m4bcut-armhf"))
     if ffmpeg:
         items.append((ffmpeg, "co-reader/bin/ffmpeg-armhf"))
     for d in book_data:
@@ -92,11 +95,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("out")
     ap.add_argument("--gain", help="gain/pcmgain.c built for the Kindle")
+    ap.add_argument("--cut", help="cut/m4bcut.c built for the Kindle")
     ap.add_argument("--ffmpeg", help="static ARMv7 hard-float ffmpeg to include")
     ap.add_argument("--book-data", action="append", default=[], help="folder with NAME.words.* files")
     ap.add_argument("--audio", action="append", default=[], help="audiobook file to include")
     args = ap.parse_args(argv)
-    for arc in build(args.out, args.ffmpeg, args.book_data, args.audio, args.gain):
+    for arc in build(args.out, args.ffmpeg, args.book_data, args.audio, args.gain, args.cut):
         print(arc)
     print("%s: %.1f MB" % (args.out, os.path.getsize(args.out) / 1048576))
 

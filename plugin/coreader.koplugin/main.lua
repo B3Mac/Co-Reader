@@ -501,14 +501,7 @@ end
 local ABS_CONF = SYNC_DIR .. "audiobookshelf.txt"
 
 -- the address and the key in the file, "" for what is missing; nil without a file
-local function absConf()
-    local s = readAll(ABS_CONF)
-    if not s then return nil end
-    local function setting(name)
-        return (("\n" .. s):match("\n[^a-z\n]*" .. name .. "[ \t]*=[ \t]*([^\n]*)") or ""):gsub("%s", "")
-    end
-    return (setting("server")), (setting("key"))
-end
+local function absConf() return require("coreader_server").conf() end
 
 -- a server is known, but not who listens
 function CoReader:wantsSignIn()
@@ -559,101 +552,21 @@ function CoReader:startSync()
     if not self.syncer.off then self.syncer:check() end
 end
 
--- One request while signing in. The key and the password go to the script
--- through a pipe: no file, no command line.
-function CoReader:absPost(server, key, path, tbl, done)
-    local rapidjson = require("rapidjson")
-    local out = BASE .. "abs.signin"
-    os.remove(out)
-    local p = io.popen("sh " .. shq(self.path .. "/coreader_abs.sh") .. " post " .. shq(server) .. " " .. shq(path)
-        .. " " .. shq(out) .. " >/dev/null 2>&1", "w")
-    if not p then return done("error", "pipe") end
-    p:write(key, "\n", rapidjson.encode(tbl), "\n")
-    p:close()
-    local asked = nowSeconds()
-    local function look()
-        local s = readAll(out)
-        if not s and nowSeconds() - asked < sync.ANSWER_WAIT then return UIManager:scheduleIn(0.2, look) end
-        os.remove(out)
-        local line, body = (s or "offline\n"):match("^([^\n]*)\n?(.*)$")
-        local word, rest = line:match("^(%S*)%s*(.*)$")
-        local ok, answer = pcall(rapidjson.decode, body)
-        done(word, rest, ok and answer or nil)
-    end
-    UIManager:scheduleIn(0.2, look)
-end
-
-local SIGN_IN_TROUBLE = {
-    denied = "Audiobookshelf did not accept this name and password.",
-    offline = "Nothing answers at this address. Is Wi-Fi on?",
-    none = "There is no Audiobookshelf at this address.",
-    setup = "This address is not right.",
-    tls = "The connection to this address is not secure.",
-    nokey = "This account can't make a key. Ask for one in Audiobookshelf, under Settings, API Keys.",
-}
-
-function CoReader:signIn(server, name, password)
-    local busy = InfoMessage:new{ text = "Signing in…", dismissable = false }
-    UIManager:show(busy)
-    UIManager:forceRePaint()
-    sync.signIn(function(key, path, tbl, f) self:absPost(server, key, path, tbl, f) end, name, password,
-        function(key, word, rest)
-            UIManager:close(busy)
-            if self.closed then return end
-            if not key then
-                local why = rest == "http 429" and "Too many tries. Wait a few minutes."
-                    or SIGN_IN_TROUBLE[word] or "Audiobookshelf answered with an error (" .. tostring(rest) .. ")."
-                return self:showSignIn(why, server, name, password)
-            end
-            local f = io.open(ABS_CONF .. ".new", "wb")
-            local ok = f and f:write("server = ", server, "\nkey = ", key, "\n")
-            if f then ok = f:close() and ok end
-            if not ok or not os.rename(ABS_CONF .. ".new", ABS_CONF) then
-                return notify("The key could not be saved on the Kindle.")
-            end
-            if self.syncer then self.syncer:close(); self.syncer = nil end
-            G_reader_settings:saveSetting("coreader_abs_off", false)
-            self:startSync()
-            if self.syncer then self:showPlayer() else notify("Signed in to Audiobookshelf") end
-        end)
-end
-
-function CoReader:showSignIn(why, server, name, password)
+-- needs no open book, so it lives with the rest of the server's things
+function CoReader:showSignIn(why)
     self:closePlayer()
-    local MultiInputDialog = require("ui/widget/multiinputdialog")
-    local known = absConf()
-    local dlg
-    dlg = MultiInputDialog:new{
-        title = "Sign in to Audiobookshelf",
-        fields = {
-            { description = why or "Server", text = server or known or "", hint = "http://192.168.1.10:13378" },
-            { text = name or "", hint = "User name" },
-            { text = password or "", hint = "Password", text_type = "password" },
-        },
-        -- the address is there already: go on with the name
-        focused_field_idx = (server or known or "") == "" and 1 or (name or "") == "" and 2 or 3,
-        buttons = { {
-            {
-                text = _("Cancel"),
-                id = "close",
-                callback = function() UIManager:close(dlg) end,
-            },
-            {
-                text = "Sign in",
-                callback = function()
-                    local f = dlg:getFields()
-                    local address = sync.address(f[1])
-                    local user = f[2]:gsub("^%s+", ""):gsub("%s+$", "")
-                    if not address then return notify(SIGN_IN_TROUBLE.setup) end
-                    if user == "" then return notify("Type your Audiobookshelf user name.") end
-                    UIManager:close(dlg)
-                    self:signIn(address, user, f[3])
-                end,
-            },
-        } },
-    }
-    UIManager:show(dlg)
-    dlg:onShowKeyboard()
+    self:absServer():showSignIn(function()
+        if self.closed then return end
+        if self.syncer then self.syncer:close(); self.syncer = nil end
+        G_reader_settings:saveSetting("coreader_abs_off", false)
+        self:startSync()
+        if self.syncer then self:showPlayer() else notify("Signed in to Audiobookshelf") end
+    end, why)
+end
+
+function CoReader:absServer()
+    self.abs_server = self.abs_server or require("coreader_server").new(self.path)
+    return self.abs_server
 end
 
 -- the Kindle goes where Audiobookshelf is (or back)

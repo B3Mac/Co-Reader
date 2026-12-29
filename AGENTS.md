@@ -6,7 +6,7 @@ says the same in steps.
 
 ## What this is
 
-Two KOReader plugins and two small ARM programs that make a jailbroken Kindle play an audiobook and
+Two KOReader plugins and three small ARM programs that make a jailbroken Kindle play an audiobook and
 underline the sentence being read. Everything runs on the Kindle. The work *before* that, making the
 timing file, runs on the user's computer.
 
@@ -37,11 +37,11 @@ firmware, both files, whether the Kindle is reached by USB or SSH, the book's la
 ## Build and test
 
 ```sh
-make test    # luajit ffmpeg gcc, gawk or busybox, python3
+make test    # luajit ffmpeg curl gcc, gawk or busybox, python3
 make dist    # also gcc-arm-linux-gnueabihf libc6-dev-armhf-cross git make xz; writes dist/immersive-reader-kindle.zip
 ```
 
-Debian or Ubuntu: `sudo apt-get install -y git make gcc xz-utils luajit ffmpeg gawk busybox python3
+Debian or Ubuntu: `sudo apt-get install -y git make gcc xz-utils luajit ffmpeg curl gawk busybox python3
 gcc-arm-linux-gnueabihf libc6-dev-armhf-cross`. There is no cross build on macOS: use a Linux
 container, the zip from Releases, or the artifact of the "build" workflow. `make dist` clones a
 pinned FFmpeg and takes a few minutes the first time.
@@ -112,6 +112,10 @@ ties the files together.
 | Timing | `/mnt/us/koreader/settings/coreader/NAME.words.txt` and `.bin` |
 | Audiobookshelf | `/mnt/us/koreader/settings/coreader/audiobookshelf.txt`, written by signing in |
 
+**With Audiobookshelf the user need not copy anything:** put `*.epub`, `*.words.txt` and
+`*.words.bin` into the book's folder on the server and have the library scanned; the user then taps
+Download in the app (Books, the arrow). It names everything alike by itself.
+
 Over about 10 hours, cut the audiobook: the Kindle runs out of memory on the index of a longer file.
 The storage is FAT: no `: ? * " < > |` in names, no symlinks, no permissions.
 
@@ -140,6 +144,8 @@ The tile's script is `documents/Immersive Reader.sh`. KOReader loads plugins at 
 | `…/coreader_text.lua`, `coreader_clock.lua` | matching text and time, plain Lua, no KOReader |
 | `…/coreader_player.sh` | the sound: ffmpeg → `pcmgain` → the Kindle's GStreamer. busybox `ash`: no bashisms |
 | `…/coreader_abs.sh`, `coreader_sync.lua` | Audiobookshelf: requests, and which place wins |
+| `…/coreader_server.lua`, `coreader_get.sh` | signing in, the server's library, downloads (state in `/tmp/coreader/get/state`) |
+| `cut/m4bcut.c` | cuts a long M4B into parts as it is downloaded |
 | `plugin/immersive.koplugin/` | home, library, settings, panels. `folyux_*` is from Folyux, see `ORIGIN.md` |
 | `gain/pcmgain.c` | volume and equalizer; can only make sound quieter |
 | `launcher/` | the tile |

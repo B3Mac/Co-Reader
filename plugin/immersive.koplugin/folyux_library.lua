@@ -53,6 +53,7 @@ function Library:header(width)
         self.window.cells[id] = area
         table.insert(tools, area)
     end
+    tool("server", "download", function() require("immersive_server").open(self.window.ui) end)
     tool("find", "search", function() self:ask() end)
     local list = Prefs.get("library_view") == "list"
     tool("view", list and "grid" or "list", function()
@@ -208,7 +209,7 @@ function Library:build(width, height)
         local text = "No books here."
         if self.text then text = "Nothing found."
         elseif self.state == "all" and Prefs.get("library_order") == "series" then text = "None of your books belongs to a series."
-        elseif self.state == "all" then text = "No books yet.\n\nCopy books to the “Books” folder and they appear here." end
+        elseif self.state == "all" then text = "No books yet.\n\nCopy books to the “Books” folder and they appear here, or fetch them from Audiobookshelf with the arrow above." end
         body = UI.center(width, body_h, UI.lines(text, "serif", 18, math.floor(width * 0.8), 6, "center"))
     end
     local rest = body_h - body:getSize().h

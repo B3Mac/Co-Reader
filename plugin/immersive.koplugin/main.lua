@@ -32,6 +32,7 @@ function Immersive:init()
             UIManager:nextTick(function() if not self.closed then Home.show(ui) end end)
         end
     end
+    if not started then UIManager:scheduleIn(5, function() require("immersive_server").goOn() end) end
     started = true
 end
 

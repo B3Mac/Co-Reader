@@ -4,6 +4,7 @@
 #   coreader_abs.sh get PATH OUT                      GET PATH
 #   coreader_abs.sh push ITEM BASE POS DURATION OUT   save a place in the audiobook
 #   coreader_abs.sh post SERVER PATH OUT              for signing in: POST PATH
+#   coreader_abs.sh bytes PATH FROM TO                a piece of a file, to standard output
 #
 # OUT appears when it is done. Its first line says how it went:
 #   ok | none (nothing there) | moved SECONDS | offline | denied | tls |
@@ -17,6 +18,10 @@
 #
 # post reads two lines from its standard input, a key (or an empty line) and what
 # to send, and works on in the background. Neither is written to a file.
+#
+# bytes has no OUT: it ends with 0 when all of the piece came, or 20 offline (or the
+# connection broke) | 21 denied | 22 tls | 23 setup | 24 none | 25 any other answer |
+# 26 nobody takes what it brings.
 #
 # The address and the key are in a file, made by signing in or by hand:
 #   server = http://192.168.1.10:13378
@@ -38,6 +43,7 @@ case "$1" in
 get) OUT=$3 ;;
 push) OUT=$6 ;;
 post) OUT=$4 ;;
+bytes) OUT=$BASE/abs.bytes.$$ ;;
 *) echo "usage: coreader_abs.sh get PATH OUT | push ITEM BASE POS DURATION OUT | post SERVER PATH OUT" >&2; exit 2 ;;
 esac
 [ -n "$OUT" ] || exit 2
@@ -46,12 +52,14 @@ SEND=$OUT.$$.send
 
 # the answer appears in one piece
 answer() {
+    [ -z "$PIECE" ] || case "$1" in setup) exit 23 ;; *) exit 25 ;; esac
     { echo "$1"; [ "$1" = ok ] && [ -f "$BODY" ] && cat "$BODY"; } > "$OUT.$$"
     mv -f "$OUT.$$" "$OUT"
     rm -f "$BODY" "$SEND"
     exit 0
 }
 
+PIECE=; [ "$1" != bytes ] || PIECE=1
 SECRET=
 if [ "$1" = post ]; then
     SERVER=$2
@@ -95,6 +103,25 @@ request() {
     esac
 }
 
+# bytes $2 to $3 of $1
+piece() {
+    RANGE=$2-$3
+    set -- "$SERVER$1"
+    [ -f "$CA_FILE" ] && set -- "$@" --cacert "$CA_FILE"
+    secrets | curl -q -K - -s -f -D "$OUT" -r "$RANGE" --connect-timeout 10 --speed-limit 100 --speed-time 40 "$@" 2>/dev/null
+    rc=$?
+    CODE=$(tr -d '\r' < "$OUT" 2>/dev/null | awk '/^HTTP\// { c = $2 } END { print c }')
+    rm -f "$OUT"
+    case $rc in
+    0) [ "$CODE" = 206 ] && exit 0; exit 25 ;;
+    22) case "$CODE" in 401|403) exit 21 ;; 404) exit 24 ;; 5??) exit 20 ;; *) exit 25 ;; esac ;;
+    5|6|7|18|28|52|55|56) exit 20 ;;
+    35|51|53|54|58|59|60|77|83|90|91) exit 22 ;;
+    23|141) exit 26 ;;
+    *) exit 25 ;;
+    esac
+}
+
 number() { case "$1" in ''|*[!0-9.]*|*.*.*|.) return 1 ;; esac; }
 # is $1 one of the places in the list $2?
 known() {
@@ -106,6 +133,11 @@ known() {
 near() { awk -v a="$1" -v b="$2" 'BEGIN { d = a - b; exit !(d < 2 && d > -2) }'; }
 
 case "$1" in
+bytes)
+    case "$2" in /*) ;; *) exit 23 ;; esac
+    case "$3$4" in ''|*[!0-9]*) exit 23 ;; esac
+    piece "$2" "$3" "$4"
+    ;;
 post)
     (
         request POST "$3"
