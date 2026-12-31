@@ -18,10 +18,17 @@ for _, name in ipairs(names) do
         check(name .. " has no " .. bad, not s:find(bad))
     end
     for m in s:gmatch('require%("([%w_]+)"%)') do
-        if m:match("^folyux_") or m:match("^immersive_") then check(name .. " finds " .. m, have[m]) end
+        if m:match("^folyux_") or m:match("^immersive_") or m:match("^tindle_") then check(name .. " finds " .. m, have[m]) end
     end
     for icon in s:gmatch('UI%.icon%("([%w_]+)"') do used[icon] = name end
 end
+-- what the landscapes and the bookcase are drawn with
+for _, name in ipairs{ "grain", "Tindle-Display.ttf", "OFL-KaiseiTokumin.txt", "walker.svg", "i-check.svg", "pine-snow.svg", "blossom.svg", "round.svg", "bare.svg",
+    "d-plant.svg", "d-cat.svg", "d-lamp.svg", "d-globe.svg", "d-mug.svg", "d-clock.svg" } do
+    local f = io.open(dir .. "tindle/" .. name)
+    check("drawing " .. name, f); if f then f:close() end
+end
+for _, name in ipairs{ "month", "clean" } do used[name] = "main" end
 for icon, name in pairs(used) do
     local f = io.open(dir .. "icons/" .. icon .. ".svg")
     check(name .. " has the icon " .. icon, f); if f then f:close() end

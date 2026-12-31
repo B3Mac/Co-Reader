@@ -119,8 +119,9 @@ function UI.lines(text, kind, size, width, lines, align)
     }
 end
 
-function UI.icon(name, size)
-    return IconWidget:new{ file = UI.icons .. name .. ".svg", width = UI.px(size), height = UI.px(size) }
+-- over: it lies on something that is not white
+function UI.icon(name, size, over)
+    return IconWidget:new{ file = UI.icons .. name .. ".svg", width = UI.px(size), height = UI.px(size), alpha = over }
 end
 
 function UI.rule(width, thick, color)
@@ -160,6 +161,27 @@ function UI.Progress:paintTo(bb, x, y)
     bb:paintRect(x, y + math.floor((h - thin) / 2), self.width, thin, UI.LINE)
     local read = math.floor(self.width * math.max(0, math.min(1, self.part)) + 0.5)
     if read > 0 then bb:paintRect(BD.mirroredUILayout() and x + self.width - read or x, y, read, h, Blitbuffer.COLOR_BLACK) end
+end
+
+-- The icon of a tab, with a soft patch under the one that is open. From Tindle OS.
+function UI.patch(icon, on)
+    local px = UI.px
+    return FrameContainer:new{
+        bordersize = 0, padding = 0, margin = 0, radius = px(16), background = on and Blitbuffer.Color8(0xDD) or Blitbuffer.COLOR_WHITE,
+        UI.center(px(62), px(32), UI.icon(icon, 26, true)),
+    }
+end
+
+-- How full the battery is, as a small drawing. From Tindle OS.
+UI.Battery = Widget:extend{ full = 0 }
+function UI.Battery:getSize() return Geom:new{ w = UI.px(23), h = UI.px(11) } end
+function UI.Battery:paintTo(bb, x, y)
+    local w, h, line, nub = UI.px(20), UI.px(11), math.max(2, UI.px(1.4)), UI.px(2)
+    self.dimen = Geom:new{ x = x, y = y, w = UI.px(23), h = h }
+    bb:paintBorder(x, y, w, h, line, Blitbuffer.COLOR_BLACK, UI.px(2))
+    bb:paintRect(x + w, y + math.floor(h / 4), nub, math.ceil(h / 2), Blitbuffer.COLOR_BLACK)
+    local inside = w - 4 * line
+    bb:paintRect(x + 2 * line, y + 2 * line, math.floor(inside * math.max(0, math.min(100, self.full)) / 100 + 0.5), h - 4 * line, Blitbuffer.COLOR_BLACK)
 end
 
 -- On or off.

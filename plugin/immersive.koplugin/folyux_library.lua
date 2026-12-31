@@ -10,6 +10,7 @@ local util = require("util")
 local Index = require("folyux_index")
 local Listen = require("immersive_listen")
 local Prefs = require("folyux_prefs")
+local Shelves = require("tindle_shelves")
 local UI = require("folyux_ui")
 
 local STATES = {
@@ -55,9 +56,10 @@ function Library:header(width)
     end
     tool("server", "download", function() require("immersive_server").open(self.window.ui) end)
     tool("find", "search", function() self:ask() end)
-    local list = Prefs.get("library_view") == "list"
-    tool("view", list and "grid" or "list", function()
-        Prefs.set("library_view", list and "covers" or "list")
+    -- covers, then a list, then a bookcase; the icon shows what comes next
+    local after = ({ covers = "list", list = "shelves" })[Prefs.get("library_view")] or "covers"
+    tool("view", ({ covers = "grid", list = "list", shelves = "library" })[after], function()
+        Prefs.set("library_view", after)
         self.page = 1
         self.window:refresh()
     end)
@@ -176,6 +178,23 @@ function Library:rows(items, width, height, first, grouped)
     return page
 end
 
+-- The bookcase. A cover opens its book, as everywhere; a spine is narrow, so it says first which one it is.
+function Library:bookcase(items, width, height)
+    local plain = self.state == "all" and not (self.author or self.series or self.text)
+    local last = {}
+    for _, item in ipairs(require("readhistory").hist) do last[item.file] = last[item.file] or item.time end
+    local planks = Shelves.layout(items, width, plain and "some" or self.state == "reading" and "all" or nil, last)
+    local count = Shelves.fit(height)
+    self.per_page = math.max(1, #items)
+    self.pages = math.max(1, math.ceil(#planks / count))
+    self.page = math.min(self.page, self.pages)
+    return Shelves.page{
+        width = width, height = height, planks = planks, from = (self.page - 1) * count + 1, count = count, wanted = self.window.wanted,
+        tapped = function(kind, book) if kind == "front" then self.window:read(book.file) else self:options(book) end end,
+        held = function(_, book) self:options(book) end,
+    }
+end
+
 function Library:footer(width)
     local px, pages = UI.px, self.pages
     if pages < 2 then return UI.center(width, px(44), UI.gap(1)) end
@@ -195,8 +214,13 @@ function Library:build(width, height)
     local body_h = height - header:getSize().h - filters:getSize().h - px(44) - px(12)
     local items, grouped = self:items()
     local list = grouped or Prefs.get("library_view") == "list"
+    local case = not grouped and #items > 0 and Prefs.get("library_view") == "shelves"
     local body
-    for _ = 1, 2 do -- the second time only if the last pages are gone
+    if case then
+        self.window.wanted = {}
+        body = self:bookcase(items, width, body_h)
+    end
+    for _ = 1, case and 0 or 2 do -- the second time only if the last pages are gone
         local first = (self.page - 1) * (self.per_page or 0) + 1
         self.window.wanted = {}
         body = list and self:rows(items, width, body_h, first, grouped) or self:grid(items, width, body_h)

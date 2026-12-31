@@ -7,8 +7,9 @@ local DEFAULTS = {
     simple_highlight = true,    -- the short menu for selected text
     highlight_labels = false,   -- ask for a label of one's own when highlighting
     -- labels: { next, list = { { id, name } } }, the person's own, none at first
-    library_view = "covers",    -- or "list"
+    library_view = "covers",    -- or "list" or "shelves"
     library_order = "title",    -- "title", "read", "added", "author" or "series"
+    asleep = "koreader",        -- what the sleeping screen shows: as set in KOReader, or "month" or "cover"
     home_shelf = "recent",      -- the row of books on Home: or "next"
     -- goal: books to finish this year, not set at first
     -- daily_goal: minutes to read each day, not set at first

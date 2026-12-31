@@ -58,6 +58,8 @@ function Controls:tiles(width)
         UIManager:broadcastEvent(Event:new("ToggleNightMode"))
         self:refresh()
     end, G_reader_settings:isTrue("night_mode"))
+    -- black, white, and the page again: takes the shadows of earlier pages away. From Tindle OS.
+    add("clean", "clean", "Clean", leave(function() UIManager:setDirty("all", "full") end))
     if Device:hasWifiToggle() then
         add("wifi", "wifi", "Wi-Fi", leave(function() UIManager:broadcastEvent(Event:new("ToggleWifi")) end),
             require("ui/network/manager"):isWifiOn())

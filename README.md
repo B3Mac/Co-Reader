@@ -394,6 +394,11 @@ commit [`0150340`](https://github.com/LuffyxChan/folyux/commit/015034011708dcfbd
 and changed for listening; its updater, phone upload, manga parts and PIN lock are left out.
 Folyux's author has nothing to do with this app, so please report its bugs here, not there.
 
+**The month as a landscape, the bookcase and the sleeping screen:
+[Tindle OS](https://github.com/tejalgoyal2/tindle-os) by tejalgoyal2,** AGPL-3.0, from commit
+`ce0ec15`, cut down and fitted to this app (the files `tindle_*`). Its lettering is Kaisei Tokumin, under
+the SIL Open Font License. Bugs in here are ours, not theirs.
+
 **Player and reading along: [aloudsync](https://github.com/baltov/aloudsync) by the aloudsync
 authors, MIT.** The first commit here is their code, so the changes can be seen from there.
 
@@ -401,7 +406,7 @@ authors, MIT.** The first commit here is their code, so the changes can be seen 
 
 | Part | Licence |
 |---|---|
-| `plugin/immersive.koplugin/` (interface, from Folyux) | [AGPL-3.0](plugin/immersive.koplugin/LICENSE) |
+| `plugin/immersive.koplugin/` (interface, from Folyux and Tindle OS) | [AGPL-3.0](plugin/immersive.koplugin/LICENSE) |
 | Everything else here, including the player | [MIT](LICENSE) |
 
 The app as a whole, with both parts together, is under the AGPL-3.0.
@@ -413,5 +418,5 @@ pictures is from *Alice's Adventures in Wonderland*, and the voice in the video 
 Yearsley's [recording for LibriVox](https://archive.org/details/alice_wonderland_0711_librivox).
 Both are in the public domain.
 
-Not affiliated with Amazon, Audible, KOReader, Folyux or Audiobookshelf, nor with Microsoft's
+Not affiliated with Amazon, Audible, KOReader, Folyux, Tindle OS or Audiobookshelf, nor with Microsoft's
 reading tool of the same name. Kindle is a trademark of Amazon.

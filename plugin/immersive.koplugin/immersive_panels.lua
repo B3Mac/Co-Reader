@@ -166,6 +166,34 @@ local function bookTab(panel, plugin, reader, width)
             reader:handleEvent(Event:new("GotoPage", p))
         end,
     }
+    -- The chapters before and after, by name. From Tindle OS.
+    local toc, half = reader.toc, math.floor((width - px(24)) / 2)
+    local function chapter(id, p, before)
+        local name = p and toc:getTocTitleByPage(p) or ""
+        if name == "" then return UI.center(half, px(40), UI.gap(1)) end
+        local text = before and "‹  " .. name or name .. "  ›"
+        local label = UI.text(text, "sans", 14, half)
+        if label:getSize().w >= half then -- what is cut is the name, not the arrow
+            label:free()
+            label = UI.text(name, "sans", 14, half - px(22))
+            label = before and HorizontalGroup:new{ UI.text("‹  ", "sans", 14), label } or HorizontalGroup:new{ label, UI.text("  ›", "sans", 14) }
+        end
+        local box = require("ui/widget/container/" .. (before and "left" or "right") .. "container"):new{ dimen = Geom:new{ w = half, h = px(40) }, label }
+        panel.cells[id] = UI.Tap:new{ id = id, callback = function()
+            if reader.link and not panel.moved then reader.link:addCurrentLocationToStack() end
+            panel.moved = true
+            reader:handleEvent(Event:new("GotoPage", p))
+            panel:rebuild()
+        end, box }
+        return panel.cells[id]
+    end
+    local chapters
+    if toc and toc.getNextChapter then
+        local before, after = toc:getPreviousChapter(page), toc:getNextChapter(page)
+        if before or after then
+            chapters = HorizontalGroup:new{ chapter("chapter_before", before, true), HorizontalSpan:new{ width = width - 2 * half }, chapter("chapter_after", after) }
+        end
+    end
     local list = {}
     local function add(id, icon, text, action)
         list[#list + 1] = { id, icon, text, function()
@@ -184,7 +212,7 @@ local function bookTab(panel, plugin, reader, width)
         row[i] = UI.iconCell(t[1], t[2], t[3], cell_w, px(72), t[4])
         panel.cells[t[1]] = row[i]
     end
-    return UI.column("left", UI.gap(8), box, panel.cells.progress, UI.gap(4), row)
+    return UI.column("left", UI.gap(8), box, panel.cells.progress, chapters, UI.gap(4), row)
 end
 
 local function lightTab(panel, width)

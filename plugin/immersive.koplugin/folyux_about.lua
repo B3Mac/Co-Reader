@@ -12,6 +12,7 @@ function About:build(width)
     return UI.column("left",
         UI.gap(6), UI.text(Build.name, "bold", 26), UI.text("Version " .. Build.version, "sans", 14, nil, UI.GRAY),
         part("The interface", "Based on Folyux by LuffyxChan (github.com/LuffyxChan/folyux), AGPL-3.0, changed for listening. Its updater, phone upload and manga parts are left out."),
+        part("Month, bookcase and sleeping screen", "From Tindle OS by tejalgoyal2 (github.com/tejalgoyal2/tindle-os), AGPL-3.0. Lettering: Kaisei Tokumin, SIL Open Font License."),
         part("The player", "Based on aloudsync by baltov (github.com/baltov/aloudsync), MIT."),
         part("Underneath", "KOReader, AGPL-3.0. Sound is decoded by FFmpeg, LGPL.")
     )

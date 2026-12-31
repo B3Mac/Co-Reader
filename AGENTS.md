@@ -157,10 +157,11 @@ The tile's script is `documents/Immersive Reader.sh`. KOReader loads plugins at 
 | `…/coreader_player.sh` | the sound: ffmpeg → `pcmgain` → the Kindle's GStreamer. busybox `ash`: no bashisms |
 | `…/coreader_abs.sh`, `coreader_sync.lua` | Audiobookshelf: requests, and which place wins |
 | `…/coreader_ahead.lua` | asks Audiobookshelf for the places of closed books, for the home screen; the book then opens there |
+| `…/coreader_heard.lua` | how long was listened on each day on the phone, for the month page |
 | `…/coreader_autosleep.lua` | works around a fault in KOReader's own sleep timer |
 | `…/coreader_server.lua`, `coreader_get.sh` | signing in, the server's library, downloads (state in `/tmp/coreader/get/state`) |
 | `cut/m4bcut.c` | cuts a long M4B into parts as it is downloaded |
-| `plugin/immersive.koplugin/` | home, library, settings, panels. `folyux_*` is from Folyux, see `ORIGIN.md` |
+| `plugin/immersive.koplugin/` | home, library, settings, panels. `folyux_*` is from Folyux and `tindle_*` (month, bookcase, sleeping screen) from Tindle OS, see `ORIGIN.md` |
 | `gain/pcmgain.c` | volume and equalizer; can only make sound quieter |
 | `launcher/` | the tile; `autostart/` opens the app when the Kindle starts (off until switched on: Settings, Device, or `setup.sh on`) |
 | `tools/`, `bin/` | timing files, cutting audio, the zip |

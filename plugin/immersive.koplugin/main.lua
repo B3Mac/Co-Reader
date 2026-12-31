@@ -104,6 +104,12 @@ function Immersive:onCloseWidget()
     if not self.ui.document and Home.instance and Home.instance.ui == self.ui then Home.instance:close() end
 end
 
+-- A new day: the sleeping screen moves on with it.
+function Immersive:onResume()
+    if self.ui.document or self.closed then return end
+    UIManager:scheduleIn(8, function() if not self.closed then require("tindle_sleep").prepare() end end)
+end
+
 function Immersive:onSaveSettings()
     if self.ui.document then TextScope.save(self.ui) end
 end

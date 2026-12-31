@@ -136,6 +136,15 @@ function SECTIONS.screen(self, add)
     if not self.fixed then
         add{ id = "turn", text = "Turn the screen", words = "rotate landscape portrait orientation", value = Actions.sideways() and "Sideways" or "Upright", callback = function() Actions.rotate(ui) end }
     end
+    local Sleep = require("tindle_sleep")
+    if Sleep.can() then
+        add{ id = "asleep", text = "Sleeping screen", note = "What it shows while the Kindle sleeps", words = "sleep screensaver picture cover month landscape", value = Sleep.text(), callback = function()
+            UI.choose("While the Kindle sleeps, show", Sleep.CHOICES, Prefs.get("asleep"), function(value)
+                Sleep.set(value)
+                self:refresh()
+            end)
+        end }
+    end
     local rate = UIManager:getRefreshRate()
     add{ id = "flash", words = "refresh ghosting shadows", text = "Full-screen flash", note = "More often removes faint shadows",
         value = rate == 0 and "Never" or rate == 1 and "Every page" or ("Every " .. rate .. " pages"), callback = function()

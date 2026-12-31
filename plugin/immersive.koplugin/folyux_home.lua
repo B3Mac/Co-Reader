@@ -28,9 +28,9 @@ local Stats = require("folyux_stats")
 local UI = require("folyux_ui")
 local Screen = Device.screen
 
-local TABS = { { "home", "Home" }, { "library", "Books" }, { "sound", "Sound" } }
+local TABS = { { "home", "Home" }, { "month", "Month" }, { "library", "Books" }, { "sound", "Sound" } }
 
-local PARTS = { home = "", library = "library", sound = "sound" }
+local PARTS = { home = "", month = "month", library = "library", sound = "sound" }
 
 local Home = InputContainer:extend{
     name = "immersive_home",
@@ -76,7 +76,12 @@ function Home:statusBar(width)
         table.insert(right, UI.text("Wi-Fi", "sans", 13))
         table.insert(right, UI.space(14))
     end
-    if Device:hasBattery() then table.insert(right, UI.text(Device:getPowerDevice():getCapacity() .. "%", "sans", 13)) end
+    if Device:hasBattery() then
+        local full = Device:getPowerDevice():getCapacity()
+        table.insert(right, UI.text(full .. "%", "sans", 13))
+        table.insert(right, UI.space(5))
+        table.insert(right, UI.Battery:new{ full = full })
+    end
     self.cells.menu = UI.tapArea("menu", UI.icon("settings", 24), px(50), px(44), function()
         self.menu = require("folyux_controls").open(self.ui, true)
     end, true)
@@ -93,10 +98,7 @@ function Home:tabBar(width)
         local cell = UI.Tap:new{
             id = "tab_" .. id,
             callback = function() self:open(id) end,
-            VerticalGroup:new{
-                UI.rule(cell_w, px(2), on and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE),
-                UI.center(cell_w, px(58), VerticalGroup:new{ UI.icon(id, 26), UI.gap(1), UI.text(name, on and "strong" or "sans", 12, cell_w) }),
-            },
+            UI.center(cell_w, px(60), VerticalGroup:new{ UI.patch(id, on), UI.gap(1), UI.text(name, on and "strong" or "sans", 12, cell_w, not on and UI.GRAY or nil) }),
         }
         self.cells["tab_" .. id] = cell
         table.insert(row, cell)
@@ -127,39 +129,46 @@ function Home:current(entry, width, height)
         if left and left >= 60 then progress = progress .. "  ·  " .. Stats.duration(left) .. " left" end
     end
     local go = function() opened(self, entry) end
-    local audio, buttons = Listen.of(entry.file), nil
-    if audio then
+    local audio = Listen.of(entry.file)
+    local function buttons()
+        if not audio then
+            self.cells.continue = UI.button("continue", entry.finished and "Open" or "Continue", math.min(text_w, px(200)), go)
+            return self.cells.continue
+        end
         local gap = px(12)
         local button_w = math.floor(math.min((text_w - gap) / 2, px(170)))
         self.cells.listen = UI.button("listen", "Listen", button_w, function() self:listen(entry.file) end, true)
         self.cells.continue = UI.button("continue", "Read", button_w, go)
-        buttons = HorizontalGroup:new{ self.cells.listen, HorizontalSpan:new{ width = gap }, self.cells.continue }
-    else
-        self.cells.continue = UI.button("continue", entry.finished and "Open" or "Continue", math.min(text_w, px(200)), go)
-        buttons = self.cells.continue
+        return HorizontalGroup:new{ self.cells.listen, HorizontalSpan:new{ width = gap }, self.cells.continue }
     end
-    local heard = audio and UI.column("left",
-        HorizontalGroup:new{ align = "center", UI.icon("headphones", 18), UI.space(8), UI.text(audio.text, "sans", 14, text_w - px(26)) },
-        audio.synced and UI.text("In step with Audiobookshelf", "sans", 12, text_w, UI.GRAY))
+    local function heard(bare)
+        return UI.column("left",
+            HorizontalGroup:new{ align = "center", UI.icon("headphones", 18), UI.space(8), UI.text(audio.text, "sans", 14, text_w - px(26)) },
+            audio.synced and not bare and UI.text("In step with Audiobookshelf", "sans", 12, text_w, UI.GRAY))
+    end
     self.cells.current = UI.Tap:new{ id = "current", callback = go, cover }
-    local series_gap, series = entry.series and UI.gap(4), entry.series and UI.text(entry.series, "serif", 15, text_w, UI.GRAY)
-    local text = UI.column("left",
-        UI.lines(entry.title, "bold", 25, text_w, 4),
-        entry.author and UI.gap(6), entry.author and UI.text(entry.author, "italic", 17, text_w),
-        series_gap, series,
-        chapter and UI.gap(18), chapter and UI.lines(chapter, "serif", 15, text_w, 2),
-        entry.percent and UI.gap(12), entry.percent and UI.Progress:new{ width = text_w, part = entry.finished and 1 or entry.percent },
-        progress and UI.gap(8), progress and UI.text(progress, "sans", 14, text_w),
-        heard and UI.gap(10), heard,
-        UI.gap(20), buttons
-    )
-    -- Sideways there may be no room for the series.
-    if series and text:getSize().h > height then
-        for i = #text, 1, -1 do
-            if text[i] == series or text[i] == series_gap then table.remove(text, i) end
-        end
-        text:resetLayout()
-        series:free()
+    -- A long title, a series and an audiobook can be more than there is room for. What says least goes first.
+    local short = entry.title:gsub("%s*[%(%[].-[%)%]]%s*$", ""):gsub("^%s+", "")
+    if short == "" then short = entry.title end
+    local text
+    for _, way in ipairs{
+        { size = 25, lines = 4, series = true, air = 1 }, { size = 25, lines = 3, short = true, series = true, air = 1 },
+        { size = 25, lines = 4, air = 1 }, { size = 25, lines = 4, short = true, air = 1 },
+        { size = 25, lines = 3, short = true, air = 0.6 }, { size = 21, lines = 3, short = true, air = 0.5 },
+        { size = 19, lines = 2, short = true, air = 0.35 }, { size = 19, lines = 2, short = true, air = 0.35, bare = true },
+    } do
+        local function gap(size) return UI.gap(math.floor(size * way.air + 0.5)) end
+        if text then text:free() end
+        text = UI.column("left",
+            UI.lines(way.short and short or entry.title, "bold", way.size, text_w, way.lines),
+            entry.author and gap(6), entry.author and UI.text(entry.author, "italic", 17, text_w),
+            way.series and entry.series and UI.gap(4), way.series and entry.series and UI.text(entry.series, "serif", 15, text_w, UI.GRAY),
+            chapter and not way.bare and gap(18), chapter and not way.bare and UI.lines(chapter, "serif", 15, text_w, way.air < 0.5 and 1 or 2),
+            entry.percent and gap(12), entry.percent and UI.Progress:new{ width = text_w, part = entry.finished and 1 or entry.percent },
+            progress and gap(8), progress and UI.text(progress, "sans", 14, text_w),
+            audio and gap(10), audio and heard(way.bare), gap(20), buttons()
+        )
+        if text:getSize().h <= height then break end
     end
     return HorizontalGroup:new{ align = "center", self.cells.current, UI.space(24), text }
 end
@@ -281,6 +290,7 @@ function Home:init()
     self.dimen = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
     self.library = self.library or Library.new(self)
     self.sound = self.sound or require("immersive_sound").new(self)
+    self.month = self.month or require("tindle_month").new(self)
     self.cells, self.wanted = {}, {}
     if not self.ges_events or not self.ges_events.Swipe then
         self.ges_events = { Swipe = { GestureRange:new{ ges = "swipe", range = function() return self.dimen end } } }
@@ -319,7 +329,7 @@ end
 function Home:content()
     local parts = {}
     if self.tab == "library" then
-        local items, first = self.library:items(), (self.library.page - 1) * (self.library.per_page or 1)
+        local items, first = self.library:items(), Prefs.get("library_view") == "shelves" and 0 or (self.library.page - 1) * (self.library.per_page or 1)
         parts[1] = #items
         for i = first + 1, first + (self.library.per_page or 1) do
             local item = items[i]
@@ -402,6 +412,7 @@ Home.onNetworkConnected = Home.onResume
 function Home:onShow()
     self:askServer()
     Index.update(function() self:refreshIfChanged() end)
+    require("tindle_sleep").prepare()
     if self:part() and self:part().opened then self:part():opened() end
     -- The clock moves on without a flash.
     self.tick = function()
