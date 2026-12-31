@@ -14,6 +14,9 @@ local Immersive = WidgetContainer:extend{ name = "immersive" }
 
 function Immersive:init()
     local ui = self.ui
+    -- a download goes on with no book open, and it too keeps the Kindle awake
+    local found, autosleep = pcall(require, "coreader_autosleep")
+    if found then autosleep.guard(ui) end
     ui.menu:registerToMainMenu(self)
     self:replaceTaps()
     if ui.document then

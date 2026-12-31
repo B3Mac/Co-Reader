@@ -144,6 +144,7 @@ cat /tmp/coreader/status /tmp/coreader/error; tail -40 /mnt/us/koreader/crash.lo
 | Plays, no underline | timing files missing or named otherwise; run the check above with the EPUB **from the Kindle** |
 | Underline early or late by the same amount everywhere | the timing was made from another audio file |
 | Clock of the Kindle over the page | opened from KUAL, not from the tile |
+| Frozen after a sleep, `luajit` at 100 % | KOReader's `autosuspend` looped: fixed by `coreader_autosleep.lua`, so an older version of these plugins is on the Kindle |
 
 The tile's script is `documents/Immersive Reader.sh`. KOReader loads plugins at start only.
 
@@ -155,6 +156,7 @@ The tile's script is `documents/Immersive Reader.sh`. KOReader loads plugins at 
 | `…/coreader_text.lua`, `coreader_clock.lua` | matching text and time, plain Lua, no KOReader |
 | `…/coreader_player.sh` | the sound: ffmpeg → `pcmgain` → the Kindle's GStreamer. busybox `ash`: no bashisms |
 | `…/coreader_abs.sh`, `coreader_sync.lua` | Audiobookshelf: requests, and which place wins |
+| `…/coreader_autosleep.lua` | works around a fault in KOReader's own sleep timer |
 | `…/coreader_server.lua`, `coreader_get.sh` | signing in, the server's library, downloads (state in `/tmp/coreader/get/state`) |
 | `cut/m4bcut.c` | cuts a long M4B into parts as it is downloaded |
 | `plugin/immersive.koplugin/` | home, library, settings, panels. `folyux_*` is from Folyux, see `ORIGIN.md` |

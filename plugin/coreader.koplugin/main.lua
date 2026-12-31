@@ -151,6 +151,7 @@ function CoReader:init()
     -- the player needs the Kindle's lipc and GStreamer; following needs a
     -- reflowable document (EPUB, FB2, ...)
     if not Device:isKindle() then return end
+    require("coreader_autosleep").guard(self.ui)
     self.player = self.path .. "/coreader_player.sh"
     ui_parts.icon_dir = self.path .. "/icons/"
     self:replaceBottomMenu()

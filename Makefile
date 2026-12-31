@@ -11,6 +11,7 @@ test: gain/pcmgain-host cut/m4bcut-host
 	luajit tests/lua/smoke.lua
 	luajit tests/lua/shell.lua
 	luajit tests/lua/server.lua
+	luajit tests/lua/autosleep.lua
 	sh tests/test_player.sh
 	sh tests/test_split.sh
 	python3 -m unittest discover -s tests
