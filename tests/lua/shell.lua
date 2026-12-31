@@ -33,13 +33,19 @@ package.preload["libs/libkoreader-lfs"] = function()
     return { attributes = function(p) local f = io.open(p); if f then f:close(); return "file" end end }
 end
 local function write(name, s) local f = io.open(tmp .. "/coreader/" .. name, "w"); f:write(s); f:close() end
+local asked_server = false
+package.preload.coreader_ahead = function() return { inStep = function() return asked_server end, share = function(_, t) return t / 200000 end } end
 local Listen = require("immersive_listen")
 local book = "/mnt/us/Books/It's a Book.v2.epub"
 check("no audiobook", Listen.of(book) == nil and not Listen.has(nil))
 write("It's a Book.v2.words.bin", "x")
 check("never started", Listen.has(book) and Listen.of(book).text == "Not started")
 write("It's a Book.v2.place.lua", 'return { place = { here = 82239.38, base = 82239.38, duration = 189934.7, item = "a" } }')
+check("in step only once the server has said so", not Listen.of(book).synced); asked_server = true
 check("place", Listen.of(book).text == "22:50:39 of 52:45:34" and Listen.of(book).synced, Listen.of(book).text)
+check("as far as KOReader says", Listen.part(book, 0.44) == 0.44 and Listen.part("/x/None.epub", 0.3) == 0.3)
+write("It's a Book.v2.place.lua", 'return { place = { here = 100000, base = 100000, item = "a", turn = true } }')
+check("as far as the phone is", Listen.part(book, 0.44) == 0.5, Listen.part(book, 0.44))
 write("It's a Book.v2.place.lua", 'return { place = { here = 100, base = 90, item = "a" } }')
 check("not sent yet", Listen.of(book).text == "0:01:40" and not Listen.of(book).synced)
 write("It's a Book.v2.place.lua", "broken {")

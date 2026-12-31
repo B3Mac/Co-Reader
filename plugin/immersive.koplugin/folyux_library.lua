@@ -33,7 +33,7 @@ function Library.note(book)
     if book.status == "complete" then return "Finished" end
     if not book.status then return "New" end
     if book.status == "abandoned" then return "On hold" end
-    return string.format("%d%%", math.floor((book.percent or 0) * 100 + 0.5))
+    return string.format("%d%%", math.floor((Listen.part(book.file, book.percent) or 0) * 100 + 0.5))
 end
 
 function Library:items()
@@ -160,7 +160,7 @@ function Library:rows(items, width, height, first, grouped)
                 UI.text(Index.title(item), "bold", 18, text_w),
                 (author or series) and UI.text(table.concat({ author or series, author and series or nil }, "  ·  "), "italic", 14, text_w, UI.GRAY),
                 item.status == "reading" and UI.gap(5),
-                item.status == "reading" and UI.Progress:new{ width = math.floor(text_w * 0.6), part = item.percent or 0 }
+                item.status == "reading" and UI.Progress:new{ width = math.floor(text_w * 0.6), part = Listen.part(item.file, item.percent) or 0 }
             )
             content = UI.between(width, HorizontalGroup:new{
                 UI.center(cover_w, cover_h, UI.cover(asCover(item), cover_w, cover_h, self.window.wanted)), UI.space(16), text,

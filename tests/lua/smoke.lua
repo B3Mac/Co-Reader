@@ -573,6 +573,35 @@ write("/tmp/coreader/error", "no_headphones\n"); _G.quick_opened = 0
 plugin:onPlayerStatus("error"); check("no headphones: the tab opens", _G.quick_opened == 1 and plugin.quick_tab == 4 and plugin.bt_note ~= nil)
 plugin:onCloseConfigMenu(); plugin.quick_tab, plugin.bt_note = nil, nil
 
+-- the chapter for the player
+plugin.ui.toc = { getTocTitleByPage = function(_, p) return p >= 4 and "Four on" or p >= 2 and "Two" or "" end }
+playerState("stopped", "0 1.0", 0)
+current, plugin.place = 2, nil
+check("chapter of the page", plugin:chapter() == "Two", plugin:chapter())
+plugin.place = { t = 45, from = "abs" }
+check("chapter of the place", plugin:chapter() == "Four on", plugin:chapter())
+current, plugin.place = 1, nil
+check("no chapter before the first", plugin:chapter() == nil)
+plugin.ui.toc = nil
+check("no contents, no chapter", plugin:chapter() == nil)
+
+-- Audiobookshelf's place came in while the book was closed
+do
+    local path = TMP .. "/coreader/Made Up.place.lua"
+    _G.kept_places = { [path] = { here = 45, base = 45, from = "abs", item = "i", turn = true, was = 12 } }
+    playerState("paused", "0 1.0", 12 + 1.15)
+    local stopped
+    local again = CoReader:new{ ui = ui, view = view, dialog = {}, path = "/plugin",
+        askPlayer = function(_, cmd) if cmd == "stop" then stopped = true; playerState("stopped", "0 1.0", 0) end return "" end }
+    check("audio paused at the old place is put away", stopped and again.place.t == 45 and again.place.from == "abs", again.place.t)
+    current = 2
+    again:turnToPlace()
+    check("the book opens at the new place", current == pageOf(45), current)
+    check("only once", again.sync_state.turn == nil and again.turn_to == nil and again.came_from == 12)
+    again.closed = true
+    current = 1
+end
+
 -- a book without data, and data copied in while it is open
 doc.file = "/mnt/us/documents/Other.epub"
 check("no data message", plugin:step() == "No word data for this book")

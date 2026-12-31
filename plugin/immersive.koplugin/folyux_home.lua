@@ -56,7 +56,7 @@ function Home:recent(count)
             local info = require("ui/widget/booklist").getBookInfo(item.file) or {}
             list[#list + 1] = {
                 time = item.time, file = item.file, title = Index.title(book), author = Index.author(book), series = Index.series(book),
-                percent = info.percent_finished, pages = info.pages, finished = info.status == "complete",
+                percent = Listen.part(item.file, info.percent_finished), pages = info.pages, finished = info.status == "complete",
             }
         end
     end
@@ -114,7 +114,9 @@ function Home:current(entry, width, height)
     local chapter = entry.note
     if entry.file then
         local last = G_reader_settings:readSetting("folyux_last_book")
-        if last and last.file == entry.file then chapter = last.chapter end
+        local audio = Listen.of(entry.file)
+        -- listened on elsewhere: the chapter is known once the book is open
+        if last and last.file == entry.file and not (audio and audio.part) then chapter = last.chapter end
     end
     local progress = entry.percent and percent(entry.percent)
     if entry.finished then
@@ -330,7 +332,9 @@ function Home:content()
     else
         for i, entry in ipairs(self:recent(8)) do
             if i > 5 then break end
-            parts[i] = table.concat({ entry.title, entry.author or "", i == 1 and entry.series or "", entry.percent or "", tostring(entry.finished) }, "|")
+            local audio = i == 1 and Listen.of(entry.file)
+            parts[i] = table.concat({ entry.title, entry.author or "", i == 1 and entry.series or "", entry.percent or "", tostring(entry.finished),
+                audio and audio.text or "", tostring(audio and audio.synced) }, "|")
         end
         parts[#parts + 1] = Prefs.get("home_shelf")
         for _, book in ipairs(Index.nextBooks()) do
@@ -379,12 +383,30 @@ function Home:listen(file)
     self:read(file)
 end
 
+-- Audiobookshelf may know a newer place for the books read last. What it says is shown when it comes.
+function Home:askServer()
+    if self.closed then return end
+    local files = {}
+    for i, entry in ipairs(self:recent(4)) do files[i] = Listen.has(entry.file) and entry.file or nil end
+    local list = {}
+    for i = 1, 4 do list[#list + 1] = files[i] end
+    require("coreader_ahead").look(list, function() self:refreshIfChanged() end)
+end
+
+function Home:onResume()
+    require("coreader_ahead").forget()
+    self:askServer()
+end
+Home.onNetworkConnected = Home.onResume
+
 function Home:onShow()
+    self:askServer()
     Index.update(function() self:refreshIfChanged() end)
     if self:part() and self:part().opened then self:part():opened() end
     -- The clock moves on without a flash.
     self.tick = function()
         self:refresh()
+        self:askServer()
         UIManager:scheduleIn(61 - tonumber(os.date("%S")), self.tick)
     end
     UIManager:scheduleIn(61 - tonumber(os.date("%S")), self.tick)

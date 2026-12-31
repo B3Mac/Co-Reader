@@ -403,6 +403,8 @@ function M.openPlayer(plugin, _, clock, speeds)
             local reader = plugin.ui
             local props = reader.doc_props or {}
             local title = props.display_title and props.display_title ~= "" and props.display_title or plugin:docStem() or ""
+            local chapter = plugin:chapter()
+            if chapter == title then chapter = nil end
             local place, length = plugin:audioSeconds() or plugin.place and plugin.place.t, tonumber(plugin.sync_state and plugin.sync_state.duration)
             local progress
             if place and length and length > 0 then
@@ -440,6 +442,7 @@ function M.openPlayer(plugin, _, clock, speeds)
             end
             return UI.column("left",
                 UI.gap(14), UI.between(width, UI.text(title, "bold", 20, width - px(76)), this:clock()), UI.gap(3),
+                chapter and UI.text(chapter, "italic", 16, width), chapter and UI.gap(3),
                 UI.text(plain.playerTitle(plugin, _, clock), "sans", 14, width), UI.gap(3),
                 absRow(this, plugin, width, clock), progress, UI.gap(6),
                 transport(this, plugin, width, playing), UI.gap(4),

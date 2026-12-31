@@ -333,6 +333,11 @@ function M.openPlayer(plugin, _, clock, speeds)
                 }
             end
             for i, w in ipairs(extra) do table.insert(out, 3 + i, w) end
+            local chapter = plugin:chapter()
+            if chapter then
+                table.insert(out, 3, ui.text(chapter, 16, false, width))
+                table.insert(out, 4, ui.span(2))
+            end
             local items = {}
             if this.choosing == "speed" then
                 for _i, v in ipairs(speeds) do

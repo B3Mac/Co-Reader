@@ -294,6 +294,7 @@ end
 -- with the book open, the player is there: one tap on Play and it reads
 function CoReader:onReaderReady()
     if not self.active then return end
+    self:turnToPlace()
     UIManager:scheduleIn(1, function()
         if self.closed then return end
         local play = sound.play_next == self.ui.document.file
@@ -401,12 +402,27 @@ end
 
 function CoReader:openPlace()
     lfs.mkdir(SYNC_DIR)
+    require("coreader_ahead").stop(self:docStem())
     self.place_store = LuaSettings:open(self:placeFile())
     self.sync_state = self.place_store:readSetting("place") or {}
     local here = tonumber(self.sync_state.here)
     if here then self.place = { t = here, from = self.sync_state.from or "audio" } end
+    -- Audiobookshelf's place came in while the book was closed (coreader_ahead.lua): its page is still to be
+    -- turned to, and audio paused before is of the old place
+    local turn = self.sync_state.turn
+    if turn then
+        self.turn_to, self.came_from = here, tonumber(self.sync_state.was)
+        self.sync_state.turn, self.sync_state.was = nil, nil
+        if self:status() == "paused" then self:askPlayer("stop") end
+    end
     -- the player may have gone on since, with the book closed
     self:heard()
+end
+
+function CoReader:turnToPlace()
+    local t = self.turn_to
+    self.turn_to = nil
+    if t and self.place and self.place.t == t then self:goToTime(t) end
 end
 
 function CoReader:keepPlace(state)
@@ -497,6 +513,21 @@ function CoReader:goToTime(t)
     self.ui:handleEvent(Event:new("GotoPage", p))
 end
 
+-- the name of the chapter that is being heard, or that Play goes on in; nil when
+-- the book has none
+function CoReader:chapter()
+    local toc = self.ui.toc
+    if not toc or not toc.getTocTitleByPage then return nil end
+    local p = self.ui:getCurrentPage()
+    local t = self:audioSeconds() or self.place and self.place.from ~= "page" and self.place.t
+    if t and self:loadWords() then
+        p = self:pageOfChar(self.words.starts[text.lastAtOrBelow(self.words.times, t)], p) or p
+    end
+    local ok, title = pcall(toc.getTocTitleByPage, toc, p)
+    if not ok or type(title) ~= "string" or not title:find("%S") then return nil end
+    return title
+end
+
 ------------------------------------------------------------------ Audiobookshelf
 
 local ABS_CONF = SYNC_DIR .. "audiobookshelf.txt"
@@ -546,6 +577,10 @@ function CoReader:startSync()
         changed = function() self:syncChanged() end,
     }
     self.syncer.off = G_reader_settings:isTrue("coreader_abs_off")
+    if self.came_from then
+        self.syncer.before, self.syncer.followed = self.came_from, self.sync_state.here
+        self.came_from = nil
+    end
     -- the first time there may be a place in KOReader, but none of ours
     if not self.sync_state.here and self.ui:getCurrentPage() > 1 then
         self:setPlace(self:timeForCurrentPage(), "page")
