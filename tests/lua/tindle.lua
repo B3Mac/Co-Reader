@@ -22,7 +22,7 @@ local stubs = {
     ["luasettings"] = { open = function() return { readSetting = function(_, k) return store[k] end, saveSetting = function(_, k, v) store[k] = v end, flush = function() end } end },
     ["ui/uimanager"] = { scheduleIn = function(_, s, f) jobs[#jobs + 1] = { clock + s, f } end },
     ["ui/time"] = { now = function() return clock end, to_s = function(t) return t end },
-    ["ffi/blitbuffer"] = {}, ["folyux_ui"] = {}, ["tindle_canvas"] = {}, ["tindle_valley"] = {}, ["tindle_scene"] = { px = function(n) return n end },
+    ["ffi/blitbuffer"] = {}, ["folyux_ui"] = {}, ["tindle_canvas"] = { face = function() end }, ["tindle_head"] = {}, ["tindle_valley"] = {}, ["tindle_scene"] = { px = function(n) return n end },
     ["ui/widget/textwidget"] = {}, ["folyux_covers"] = {}, ["immersive_listen"] = {}, ["folyux_worker"] = { add = function(name) _G.worked = name end },
     ["ffi/sha2"] = { md5 = function() return ("0"):rep(32) end },
     ["folyux_index"] = { title = function(b) return b.title end },
@@ -100,6 +100,32 @@ check("the four read last are in front", #planks[1].things == 4 and planks[1].th
 check("the order given is kept on the shelves", planks[2].things[1].item.file == "f1" and planks[2].things[1].kind == "spine" and planks[2].label == "On the shelves")
 check("all in front", Shelves.layout({ books[1], books[2] }, 1138, "all", last)[1].things[2].kind == "front")
 check("no books, no planks", #Shelves.layout({}, 1138, "some", last) == 0)
+
+------------------------------------------------------------------ the first page: which book stands where
+do
+    local function book(n, status, extra) local b = { file = n, title = n, status = status, percent = status and 0.4 }; for k, v in pairs(extra or {}) do b[k] = v end return b end
+    local all = { book("Now", "reading"), book("Other", "reading"), book("New A"), book("New B"), book("Done", "complete"), book("Held", "abandoned"), book("Queued") }
+    local Index = package.loaded.folyux_index
+    Index.load = function() return all end
+    Index.nextBooks = function() return { all[7] } end
+    Index.list = function() return all end
+    Index.state = function(b) return b.status == "complete" and "finished" or b.status == "abandoned" and "hold" or b.status and "reading" or "unread" end
+    local Case = require("tindle_library")
+    local window = { recent = function() return { { file = "Now", title = "Now", percent = 0.4 }, { file = "Gone.mobi", title = "Elsewhere", percent = 0.1 }, { file = "Other", title = "Other", percent = 0.4 }, { file = "Done", title = "Done", finished = true } } end }
+    local current, sections = Case.new(window):books()
+    local said, seen = {}, {}
+    for _, s in ipairs(sections) do
+        local names = {}
+        for _, b in ipairs(s.items) do names[#names + 1] = b.title; seen[b.title] = (seen[b.title] or 0) + 1 end
+        said[s.label] = table.concat(names, ",")
+    end
+    check("the book read last is the large one, and only there", current.file == "Now" and seen.Now == nil)
+    check("the others being read, also from outside the library's folders", said["Also reading"] == "Elsewhere,Other", said["Also reading"])
+    check("read next, to read, on hold, finished", said["Read next"] == "Queued" and said["To read"] == "New A,New B" and said["On hold"] == "Held" and said["Finished"] == "Done", said["To read"])
+    local twice = false
+    for _, n in pairs(seen) do twice = twice or n > 1 end
+    check("nobody stands twice", not twice)
+end
 
 ------------------------------------------------------------------ the sleeping screen
 local Sleep = require("tindle_sleep")

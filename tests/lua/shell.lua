@@ -24,11 +24,12 @@ for _, name in ipairs(names) do
 end
 -- what the landscapes and the bookcase are drawn with
 for _, name in ipairs{ "grain", "Tindle-Display.ttf", "OFL-KaiseiTokumin.txt", "walker.svg", "i-check.svg", "pine-snow.svg", "blossom.svg", "round.svg", "bare.svg",
-    "d-plant.svg", "d-cat.svg", "d-lamp.svg", "d-globe.svg", "d-mug.svg", "d-clock.svg" } do
+    "d-plant.svg", "d-cat.svg", "d-lamp.svg", "d-globe.svg", "d-mug.svg", "d-clock.svg", "d-star.svg", "d-leaf.svg",
+    "cabin.svg", "i-book.svg", "i-play.svg", "i-pause.svg", "Tindle-Text.ttf", "Tindle-Bold.ttf", "Tindle-Read.ttf", "OFL-ZenKakuGothicNew.txt" } do
     local f = io.open(dir .. "tindle/" .. name)
     check("drawing " .. name, f); if f then f:close() end
 end
-for _, name in ipairs{ "month", "clean" } do used[name] = "main" end
+for _, name in ipairs{ "month", "clean", "light", "wifi", "list", "search", "download", "headphones", "library", "settings", "sound" } do used[name] = "main" end
 for icon, name in pairs(used) do
     local f = io.open(dir .. "icons/" .. icon .. ".svg")
     check(name .. " has the icon " .. icon, f); if f then f:close() end

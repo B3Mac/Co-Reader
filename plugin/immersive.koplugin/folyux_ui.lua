@@ -52,7 +52,7 @@ function UI.Tap:onHoldSelect()
     return true
 end
 
--- An icon above a word, filling a cell. on: underlined, for something that is switched on.
+-- An icon above a word, filling a cell. on: with a soft patch, for something that is open or switched on.
 function UI.iconCell(id, icon, text, width, height, callback, on)
     local kind = on and "strong" or "sans"
     local word = UI.text(text, kind, 12)
@@ -63,10 +63,7 @@ function UI.iconCell(id, icon, text, width, height, callback, on)
     return UI.Tap:new{
         id = id,
         callback = callback,
-        UI.center(width, height, VerticalGroup:new{
-            align = "center", UI.icon(icon, 26), UI.gap(3), word, UI.gap(2),
-            UI.rule(word:getSize().w, UI.px(2), on and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE),
-        }),
+        UI.center(width, height, VerticalGroup:new{ align = "center", UI.patch(icon, on), UI.gap(2), word }),
     }
 end
 
@@ -89,10 +86,14 @@ function UI.choose(title, choices, current, callback)
     return dialog
 end
 
+-- Lettering from Tindle OS: Kaisei Tokumin and Zen Kaku Gothic New. What they lack comes from KOReader's own fonts.
+local OURS = "../plugins/immersive.koplugin/tindle/Tindle-"
 local FACES = {
-    serif = "NotoSerif-Regular.ttf", bold = "NotoSerif-Bold.ttf", italic = "NotoSerif-Italic.ttf",
-    sans = "NotoSans-Regular.ttf", strong = "NotoSans-Bold.ttf",
+    serif = OURS .. "Read.ttf", bold = OURS .. "Display.ttf", italic = OURS .. "Read.ttf",
+    sans = OURS .. "Text.ttf", strong = OURS .. "Bold.ttf",
 }
+UI.FACES = FACES
+UI.SLATE, UI.MIST, UI.PATCH = Blitbuffer.Color8(0x33), Blitbuffer.Color8(0xE8), Blitbuffer.Color8(0xDD)
 UI.GRAY = Blitbuffer.Color8(0x60) -- second-rank text, dark enough for e-ink
 UI.LINE = Blitbuffer.COLOR_GRAY
 
@@ -167,9 +168,53 @@ end
 function UI.patch(icon, on)
     local px = UI.px
     return FrameContainer:new{
-        bordersize = 0, padding = 0, margin = 0, radius = px(16), background = on and Blitbuffer.Color8(0xDD) or Blitbuffer.COLOR_WHITE,
+        bordersize = 0, padding = 0, margin = 0, radius = px(16), background = on and UI.PATCH or Blitbuffer.COLOR_WHITE,
         UI.center(px(62), px(32), UI.icon(icon, 26, true)),
     }
+end
+
+-- A line of hills, to stand under a title in place of a rule. seed: which hills. From Tindle OS.
+function UI.hills(width, seed)
+    local Canvas, Head = require("tindle_canvas"), require("tindle_head")
+    return Canvas:new{ width = width, height = UI.px(26), left = math.floor((Screen:getWidth() - width) / 2), draw = function(c) Head.hills(c, 0, c.H, seed) end }
+end
+
+-- A round dark button with a light drawing in it. From Tindle OS's drawings.
+function UI.disc(drawing, size)
+    local Canvas, Scene = require("tindle_canvas"), require("tindle_scene")
+    local side = UI.px(size)
+    return Canvas:new{ width = side, height = side, draw = function(c)
+        Scene.round(c.bb, 0, 0, side, side, side / 2, 0x33)
+        Scene.stand(c.bb, drawing, side / 2 + (drawing == "i-play" and side * 0.03 or 0), side * 0.76, side * 0.52, 255, 255)
+    end }
+end
+
+--[[--
+The upper or lower edge of a panel: round corners, a fine line and a handle. The page behind it shows in the corners.
+below: it is the lower edge of a panel at the top.
+]]
+UI.Edge = Widget:extend{ width = 0, below = false }
+function UI.Edge:getSize() return Geom:new{ w = self.width, h = UI.px(20) } end
+function UI.Edge:paintTo(bb, x, y)
+    local h, r, line = UI.px(20), UI.px(20), math.max(3, UI.px(1.8))
+    self.dimen = Geom:new{ x = x, y = y, w = self.width, h = h }
+    local function inset(row) -- how far the corner reaches in on this row, counted from the outer edge
+        if row >= r then return 0 end
+        local d = r - row - 0.5
+        return math.floor(r - math.sqrt(r * r - d * d) + 0.5)
+    end
+    for row = 0, h - 1 do
+        local at, into = self.below and y + h - 1 - row or y + row, inset(row)
+        bb:paintRect(x + into, at, self.width - 2 * into, 1, Blitbuffer.COLOR_BLACK)
+        if row >= line then
+            -- the same corner again, one line further in, in white
+            local d = (r - line) - (row - line) - 0.5
+            local k = d > 0 and math.floor(r - math.sqrt(math.max(0, (r - line) ^ 2 - d * d)) + 0.5) or line
+            bb:paintRect(x + k, at, self.width - 2 * k, 1, Blitbuffer.COLOR_WHITE)
+        end
+    end
+    local w = UI.px(52)
+    bb:paintRoundedRect(x + math.floor((self.width - w) / 2), self.below and y + h - UI.px(13) or y + UI.px(9), w, UI.px(4), Blitbuffer.Color8(0xBB), UI.px(2))
 end
 
 -- How full the battery is, as a small drawing. From Tindle OS.
@@ -299,7 +344,7 @@ function UI.pager(width, page, pages, turn, cells)
     return UI.center(width, px(44), row)
 end
 
--- Words side by side to choose from, the chosen one underlined.
+-- Words side by side to choose from, the chosen one on a soft patch.
 function UI.words(list, current, callback, cells, prefix)
     local px, row = UI.px, HorizontalGroup:new{ align = "top" }
     for _, item in ipairs(list) do
@@ -309,10 +354,11 @@ function UI.words(list, current, callback, cells, prefix)
             callback = function() callback(item[1]) end,
             HorizontalGroup:new{
                 VerticalGroup:new{
-                    UI.gap(9), text, UI.gap(3),
-                    UI.rule(text:getSize().w, px(2), on and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE), UI.gap(6),
+                    UI.gap(4), FrameContainer:new{
+                        bordersize = 0, margin = 0, padding = px(4), padding_left = px(9), padding_right = px(9), radius = px(13),
+                        background = on and UI.PATCH or Blitbuffer.COLOR_WHITE, text,
+                    }, UI.gap(4),
                 },
-                UI.space(18),
             },
         }
         cells[prefix .. item[1]] = area
@@ -352,7 +398,7 @@ window: has cells and wanted. cover(item): file, title, author. lines(item): { t
 ]]
 function UI.coverGrid(o)
     local px, count = UI.px, #o.lines(o.items[1])
-    local rows = math.max(1, math.floor(o.height / px(171 + 22 * count) + 0.3))
+    local rows = math.max(1, math.floor(o.height / px(171 + 22 * count) + 0.42))
     local note_h, row_gap = px(22 * count + 2), px(12)
     local cover_h = math.floor((o.height - (rows - 1) * row_gap) / rows) - note_h
     local cover_w = math.floor(cover_h * 2 / 3)
@@ -389,15 +435,15 @@ function UI.coverGrid(o)
     return page, rows * columns, cover_w - border, cover_h - border
 end
 
--- A button with a thin frame, used sparingly. filled: black, for the one thing most people want.
+-- A soft button. filled: dark, for the one thing most people want.
 function UI.button(id, text, width, callback, filled)
     local label = UI.text(text, "strong", 16, width, filled and Blitbuffer.COLOR_WHITE or nil)
     return UI.Tap:new{
         id = id, callback = callback,
         FrameContainer:new{
-            bordersize = Size.border.button, radius = UI.px(4), padding = 0, margin = 0,
-            background = filled and Blitbuffer.COLOR_BLACK or Blitbuffer.COLOR_WHITE,
-            UI.center(width - 2 * Size.border.button, UI.px(44), label),
+            bordersize = 0, radius = UI.px(14), padding = 0, margin = 0,
+            background = filled and UI.SLATE or UI.MIST,
+            UI.center(width, UI.px(44), label),
         },
     }
 end

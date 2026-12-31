@@ -114,10 +114,14 @@ function Controls:init()
     end
     table.insert(rows, self:tiles(width))
     self.frame = FrameContainer:new{
-        width = self.dimen.w, bordersize = 0, padding = 0, margin = 0, background = Blitbuffer.COLOR_WHITE,
+        width = self.dimen.w, bordersize = 0, padding = 0, margin = 0,
         VerticalGroup:new{
-            align = "left", HorizontalGroup:new{ HorizontalSpan:new{ width = margin }, rows },
-            UI.gap(4), UI.rule(self.dimen.w, px(2), Blitbuffer.COLOR_BLACK),
+            align = "left",
+            FrameContainer:new{
+                width = self.dimen.w, bordersize = 0, padding = 0, margin = 0, background = Blitbuffer.COLOR_WHITE,
+                HorizontalGroup:new{ HorizontalSpan:new{ width = margin }, rows },
+            },
+            UI.Edge:new{ width = self.dimen.w, below = true },
         },
     }
     self[1] = self.frame

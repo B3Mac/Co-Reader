@@ -44,7 +44,7 @@ function Page:header(width)
         id = "back", callback = function() self:goBack() end,
         HorizontalGroup:new{ UI.icon("back", 24), UI.space(8), UI.text(self.title, "bold", 24, room) },
     }
-    return UI.between(width, self.cells.back, tools)
+    return UI.column("left", UI.between(width, self.cells.back, tools), UI.hills(width, 60 + #self.name % 9))
 end
 
 function Page:init()

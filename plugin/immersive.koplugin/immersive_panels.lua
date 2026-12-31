@@ -78,10 +78,13 @@ function Panel:layout()
     self.cells = {}
     local margin = UI.px(26)
     self.frame = FrameContainer:new{
-        width = self.dimen.w, bordersize = 0, padding = 0, margin = 0, background = Blitbuffer.COLOR_WHITE,
+        width = self.dimen.w, bordersize = 0, padding = 0, margin = 0,
         VerticalGroup:new{
-            align = "left", UI.rule(self.dimen.w, UI.px(2), Blitbuffer.COLOR_BLACK),
-            HorizontalGroup:new{ HorizontalSpan:new{ width = margin }, self.make(self, self.dimen.w - 2 * margin) },
+            align = "left", UI.Edge:new{ width = self.dimen.w },
+            FrameContainer:new{
+                width = self.dimen.w, bordersize = 0, padding = 0, margin = 0, background = Blitbuffer.COLOR_WHITE,
+                HorizontalGroup:new{ HorizontalSpan:new{ width = margin }, self.make(self, self.dimen.w - 2 * margin) },
+            },
         },
     }
     -- known before it is painted: a tap can come first, right after a rebuild
@@ -364,7 +367,7 @@ function M.openQuick(plugin, reader)
                 end, i == tab)
                 panel.cells["tab_" .. t[1]] = row[i]
             end
-            return UI.column("left", UI.gap(6), UI.between(width, UI.space(1), panel:clock()), body, tab ~= M.HEADPHONES and UI.rule(width), UI.gap(2), row) -- its last line is there already
+            return UI.column("left", UI.between(width, UI.space(1), panel:clock()), body, tab ~= M.HEADPHONES and UI.rule(width), UI.gap(2), row) -- its last line is there already
         end,
     }:open()
 end
@@ -378,7 +381,7 @@ local function transport(panel, plugin, width, playing)
     local px = UI.px
     local cell_w = math.floor(width / 3)
     local function cell(id, icon, size, text, callback)
-        panel.cells[id] = UI.Tap:new{ id = id, callback = callback, UI.center(cell_w, px(104), UI.column("center", UI.icon(icon, size), UI.gap(4), UI.text(text, "sans", 13))) }
+        panel.cells[id] = UI.Tap:new{ id = id, callback = callback, UI.center(cell_w, px(104), UI.column("center", id == "play" and UI.disc("i-" .. icon, 76) or UI.icon(icon, size), UI.gap(4), UI.text(text, "sans", 13))) }
         return panel.cells[id]
     end
     return HorizontalGroup:new{
@@ -430,7 +433,7 @@ function M.openPlayer(plugin, _, clock, speeds)
             local playing = plugin:status() == "playing" and not plugin.starting
             local reader = plugin.ui
             local props = reader.doc_props or {}
-            local title = props.display_title and props.display_title ~= "" and props.display_title or plugin:docStem() or ""
+            local title = require("tindle_shelves").short(props.display_title and props.display_title ~= "" and props.display_title or plugin:docStem() or "")
             local chapter = plugin:chapter()
             if chapter == title then chapter = nil end
             local place, length = plugin:audioSeconds() or plugin.place and plugin.place.t, tonumber(plugin.sync_state and plugin.sync_state.duration)
@@ -469,7 +472,7 @@ function M.openPlayer(plugin, _, clock, speeds)
                 end, this.cells, "choice"))
             end
             return UI.column("left",
-                UI.gap(14), UI.between(width, UI.text(title, "bold", 20, width - px(76)), this:clock()), UI.gap(3),
+                UI.gap(4), UI.between(width, UI.text(title, "bold", 22, width - px(76)), this:clock()), UI.gap(3),
                 chapter and UI.text(chapter, "italic", 16, width), chapter and UI.gap(3),
                 UI.text(plain.playerTitle(plugin, _, clock), "sans", 14, width), UI.gap(3),
                 absRow(this, plugin, width, clock), progress, UI.gap(6),

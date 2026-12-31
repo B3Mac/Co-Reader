@@ -6,6 +6,7 @@ local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local Screen = require("device").screen
+local TextBoxWidget = require("ui/widget/textboxwidget")
 local TextWidget = require("ui/widget/textwidget")
 local Scene = require("tindle_scene")
 local px = Scene.px
@@ -14,10 +15,8 @@ local px = Scene.px
 -- draw(canvas): paints into canvas.bb. tapped(what, arg), held(what, arg): a place was tapped or held.
 local Canvas = InputContainer:extend{ width = 0, height = 0, left = 0, draw = nil, tapped = nil, held = nil }
 
-local FACES = {
-    display = "../plugins/immersive.koplugin/tindle/Tindle-Display.ttf", serif = "NotoSerif-Regular.ttf", italic = "NotoSerif-Italic.ttf",
-    sans = "NotoSans-Regular.ttf", strong = "NotoSans-Bold.ttf",
-}
+local OURS = "../plugins/immersive.koplugin/tindle/Tindle-"
+local FACES = { display = OURS .. "Display.ttf", serif = OURS .. "Read.ttf", sans = OURS .. "Text.ttf", strong = OURS .. "Bold.ttf", italic = "NotoSerif-Italic.ttf" }
 local unit = Screen:scaleBySize(1000) / 1000
 
 function Canvas:init()
@@ -57,6 +56,23 @@ function Canvas:text(str, x, base, size, opt)
     if not opt.measure then w:paintTo(self.bb, math.floor(x), math.floor(base - w:getBaseline())) end
     w:free()
     return wide
+end
+
+-- Writes over at most some lines, its upper edge at y. Says how high that is; measure: only that.
+function Canvas:para(str, x, y, width, size, lines, opt)
+    opt = opt or {}
+    local function box(limit)
+        return TextBoxWidget:new{ text = str, face = Canvas.face(opt.face, size), width = math.floor(width), alignment = opt.align or "left",
+            fgcolor = Blitbuffer.Color8(opt.tone or 0x22), bgcolor = Blitbuffer.Color8(opt.back or 255), line_height = opt.line or 0.12,
+            height = limit, height_adjust = limit ~= nil, height_overflow_show_ellipsis = limit ~= nil }
+    end
+    local w = box()
+    local limit = lines * w:getLineHeight()
+    if w:getSize().h > limit then w:free(); w = box(limit) end
+    local h = w:getSize().h
+    if not opt.measure then w:paintTo(self.bb, math.floor(x), math.floor(y)) end
+    w:free()
+    return h
 end
 
 function Canvas:rect(x, y, w, h, tone, radius)

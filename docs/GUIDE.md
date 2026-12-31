@@ -146,7 +146,7 @@ tools/check_timing.py "/path/to/The Book.words.txt" "/path/to/The Book.epub" --a
 
 **With an Audiobookshelf server there is nothing to copy.** Put the EPUB and the two timing files
 into the book's folder on the server, next to the audiobook, and let Audiobookshelf scan the
-library. On the Kindle, sign in (step 6), tap the arrow in **Books**, choose the book and
+library. On the Kindle, sign in (step 6), tap **Get books**, then "Audiobookshelf", choose the book and
 "Download". Long audiobooks are cut on the way. Then go on with step 5. Without a server:
 
 1. **Longer than about 10 hours?** Cut the audiobook into parts first, or the Kindle runs out of
@@ -173,7 +173,8 @@ If space is short, copy only some of the parts. `p000` must always be there; the
 
 **Leave the headphones off your ears for the first Play.** Then:
 
-1. Tap the **Immersive Reader** tile in your library. Under **Books**, yours should say "Audio".
+1. Tap the **Immersive Reader** tile in your library, then the lines at the top right for all books. Yours
+   should say "Audio".
    If it doesn't, the timing files are in the wrong folder or have another name than the EPUB.
 2. Open the book. The player comes up. Turn the volume low, tap **Play**, and put the headphones on.
 3. After a few seconds the first sentence is underlined. Tap the middle of the page to pause, swipe
@@ -191,7 +192,7 @@ If space is short, copy only some of the parts. `p000` must always be there; the
 
 Open the book, tap "Sign in to Audiobookshelf" in the player, and type your server's address
 (`http://192.168.1.10:13378`), name and password. From then on the Kindle and your phone keep the
-same place, in the background. Without a book, sign in under **Books**, with the arrow at the top;
+same place, in the background. Without a book, sign in under **Get books**, "Audiobookshelf";
 that is also where you fetch books from the server. What it does exactly is in the [README](../README.md#audiobookshelf).
 
 ## Building the zip yourself

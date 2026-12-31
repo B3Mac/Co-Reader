@@ -29,15 +29,16 @@ reading app for e-readers. You need a jailbroken Kindle with KOReader on it.
 **What it is not:** it does not work on a Kindle that isn't jailbroken, does not come with
 books, and does not remove copy protection.
 
-**Where it comes from:** it stands on two other projects.
+**Where it comes from:** it stands on other projects.
 
-- **The design is [Folyux](https://github.com/LuffyxChan/folyux) by LuffyxChan**: the home
-  screen, the library, the settings pages and the whole look. If you like how this looks,
-  that is their work. Go and give Folyux a star, and use it if you mostly read, or read manga.
+- **The interface is [Folyux](https://github.com/LuffyxChan/folyux) by LuffyxChan**: how the pages,
+  panels and settings work. Go and give Folyux a star, and use it if you mostly read, or read manga.
+- **The look is [Tindle OS](https://github.com/tejalgoyal2/tindle-os) by tejalgoyal2**: the bookcase, the
+  month as a landscape, the drawings and the lettering.
 - **The reading along is [aloudsync](https://github.com/baltov/aloudsync) by baltov**, which
   does the hard part: playing on a Kindle and finding the narrator's place in the text.
 
-Immersive Reader puts the two together and adds a player you can use without menus, a safer
+Immersive Reader puts them together and adds a player you can use without menus, a safer
 volume control, an equalizer, a sleep timer, a Bluetooth page and Audiobookshelf.
 
 > [!WARNING]
@@ -59,8 +60,10 @@ volume control, an equalizer, a sleep timer, a Bluetooth page and Audiobookshelf
 - **Volume from silent up,** in small steps that match what you hear.
 - **Six-band equalizer:** 100, 250, 630, 1.6k, 4k and 10k Hz, ±12 dB.
 - **A faint, normal or bold underline,** whichever you like to read with.
-- **A home screen and a library** in place of KOReader's file list, with "Listen" on the
-  book you are in.
+- **A bookcase** in place of KOReader's file list: the book you are in on top, with "Listen",
+  and the others on their shelves below.
+- **Get books on the Kindle itself:** Project Gutenberg, the old books of the Internet Archive, and your
+  own Calibre library. See [Get books](#get-books).
 - **A simple swipe-up menu** in place of KOReader's: book, light, sound, headphones,
   rotation, underline, exit. All of KOReader's options are still there (see [Use](#use)).
 - **A quiet page.** Only the page number, at the bottom left. The time shows when you tap, in
@@ -256,7 +259,7 @@ Optional. Immersive Reader keeps your place the same on the Kindle and on your
 
 ### Books from the server
 
-In **Books**, tap the arrow at the top. There is what you are listening to, what is new, and all of
+In **Get books**, tap "Audiobookshelf". There is what you are listening to, what is new, and all of
 the library, with a search. "Download" brings
 
 - the **audiobook**. A long M4B is cut into parts of half an hour while it comes, because the
@@ -289,6 +292,23 @@ With an `http://` address the password and the key travel unencrypted, so use th
 be the same recording as the one on the server. Tested with Audiobookshelf 2.36.1.
 
 <br clear="right">
+
+## Get books
+
+The tab **Get books** has shelves to look through and a field to search in. Tap a book, then
+"Get it", and it stands in the bookcase under "To read", without a computer.
+
+| From | What is there |
+|---|---|
+| [Project Gutenberg](https://www.gutenberg.org) | More than 75,000 books that are out of copyright in the United States, carefully made |
+| [Internet Archive](https://archive.org) | Old books that somebody scanned. Only those from more than 95 years ago are shown. A machine read the letters, so expect some wrong ones |
+| Your library | Your own books on [Calibre-Web](https://github.com/janeczku/calibre-web) or Calibre's own server. Tap "Your library" and type its address (such as `http://192.168.1.10:8083`), your name and your password |
+| Audiobookshelf | See [above](#books-from-the-server) |
+
+The books go into `Books` on the Kindle. In other countries copyright can last longer than in the United
+States, so check what holds for you. The password of your own library is kept as plain text on the Kindle, in
+`koreader/settings/coreader/library.txt`, because these servers have no other way in; an account that may
+only read is the better choice. "Forget it" in the same window deletes it.
 
 ## Sound
 
@@ -394,10 +414,13 @@ commit [`0150340`](https://github.com/LuffyxChan/folyux/commit/015034011708dcfbd
 and changed for listening; its updater, phone upload, manga parts and PIN lock are left out.
 Folyux's author has nothing to do with this app, so please report its bugs here, not there.
 
-**The month as a landscape, the bookcase and the sleeping screen:
+**The bookcase, the month as a landscape, the sleeping screen, the drawings and the lettering:
 [Tindle OS](https://github.com/tejalgoyal2/tindle-os) by tejalgoyal2,** AGPL-3.0, from commit
-`ce0ec15`, cut down and fitted to this app (the files `tindle_*`). Its lettering is Kaisei Tokumin, under
-the SIL Open Font License. Bugs in here are ours, not theirs.
+`ce0ec15`, cut down and fitted to this app (the files `tindle_*`). The fonts are Kaisei Tokumin and Zen Kaku
+Gothic New, under the SIL Open Font License. Bugs in here are ours, not theirs.
+
+**Get books: after [KindleFetch](https://github.com/william-spongberg/KindleFetch.koplugin) by
+william-spongberg, MIT.** Written anew for this app, with the open sites and your own library only.
 
 **Player and reading along: [aloudsync](https://github.com/baltov/aloudsync) by the aloudsync
 authors, MIT.** The first commit here is their code, so the changes can be seen from there.
@@ -418,5 +441,5 @@ pictures is from *Alice's Adventures in Wonderland*, and the voice in the video 
 Yearsley's [recording for LibriVox](https://archive.org/details/alice_wonderland_0711_librivox).
 Both are in the public domain.
 
-Not affiliated with Amazon, Audible, KOReader, Folyux, Tindle OS or Audiobookshelf, nor with Microsoft's
+Not affiliated with Amazon, Audible, KOReader, Folyux, Tindle OS, KindleFetch, Project Gutenberg, the Internet Archive or Audiobookshelf, nor with Microsoft's
 reading tool of the same name. Kindle is a trademark of Amazon.

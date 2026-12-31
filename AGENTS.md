@@ -125,7 +125,7 @@ ties the files together.
 
 **With Audiobookshelf the user need not copy anything:** put `*.epub`, `*.words.txt` and
 `*.words.bin` into the book's folder on the server and have the library scanned; the user then taps
-Download in the app (Books, the arrow). It names everything alike by itself.
+Download in the app (Get books, Audiobookshelf). It names everything alike by itself.
 
 Over about 10 hours, cut the audiobook: the Kindle runs out of memory on the index of a longer file.
 The storage is FAT: no `: ? * " < > |` in names, no symlinks, no permissions.
@@ -160,8 +160,9 @@ The tile's script is `documents/Immersive Reader.sh`. KOReader loads plugins at 
 | `…/coreader_heard.lua` | how long was listened on each day on the phone, for the month page |
 | `…/coreader_autosleep.lua` | works around a fault in KOReader's own sleep timer |
 | `…/coreader_server.lua`, `coreader_get.sh` | signing in, the server's library, downloads (state in `/tmp/coreader/get/state`) |
+| `…/coreader_books.lua`, `coreader_bookget.lua`, `coreader_fetch.sh` | "Get books": how Project Gutenberg, the Internet Archive and an own OPDS library are asked and read, and fetching. Only these hosts and the own library are ever asked; add no source of copies that the publishers did not agree to |
 | `cut/m4bcut.c` | cuts a long M4B into parts as it is downloaded |
-| `plugin/immersive.koplugin/` | home, library, settings, panels. `folyux_*` is from Folyux and `tindle_*` (month, bookcase, sleeping screen) from Tindle OS, see `ORIGIN.md` |
+| `plugin/immersive.koplugin/` | home, library, settings, panels. `folyux_*` is from Folyux and `tindle_*` (bookcase, month, drawings, sleeping screen) from Tindle OS, see `ORIGIN.md`. `tindle_library.lua` is the first page, `tindle_head.lua` the hills under a title, `immersive_get.lua` "Get books" |
 | `gain/pcmgain.c` | volume and equalizer; can only make sound quieter |
 | `launcher/` | the tile; `autostart/` opens the app when the Kindle starts (off until switched on: Settings, Device, or `setup.sh on`) |
 | `tools/`, `bin/` | timing files, cutting audio, the zip |

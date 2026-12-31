@@ -7,6 +7,8 @@ on the phone, from Audiobookshelf.
 local Blitbuffer = require("ffi/blitbuffer")
 local Screen = require("device").screen
 local Canvas = require("tindle_canvas")
+local Head = require("tindle_head")
+local Shelves = require("tindle_shelves")
 local Prefs = require("folyux_prefs")
 local Scene = require("tindle_scene")
 local Stats = require("folyux_stats")
@@ -20,7 +22,7 @@ Month.__index = Month
 
 local NAMES = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" }
 local DAYS = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }
-local FIRST, ROW = 300, 74
+local FIRST, ROW = 384, 74
 
 -- ago: months before this one. day: the one that is looked at, or nil for today.
 function Month.new(window) return setmetatable({ window = window, ago = 0 }, Month) end
@@ -56,7 +58,7 @@ local function land(f, W, first, more)
     local pitch = px(weeks > 5 and 92 or weeks < 5 and 126 or 108)
     local o = { W = W, M = px(48), H = first + weeks * pitch + px(4), year = f.year, month = f.month, weeks = weeks, first = first, pitch = pitch,
         tall = 0.56, hour = dark and "night" or "day", lead = f.lead, days = f.days, upto = f.today and f.today - 1 or f.days, minutes = f.minutes,
-        moon = dark and Scene.moon(os.time()) or nil, moon_x = math.floor(W * 0.7), moon_y = px(76), moon_r = px(dark and 52 or 42), quiet = px(260) }
+        moon = dark and Scene.moon(os.time()) or nil, moon_x = math.floor(W * 0.7), moon_y = px(156), moon_r = px(dark and 52 or 42), quiet = px(340) }
     for k, v in pairs(more or {}) do o[k] = v end
     return o
 end
@@ -74,14 +76,16 @@ function Month:compose(c)
         local x, y = Valley.cell(o, d)
         c:hit(x, y, (W - 2 * M) / 7, o.pitch, "day", d)
     end
+    Head.today(c)
+    Head.corner(c, self.window:recent(1)[1])
     -- the name of the month, and the arrows
-    c:text(Stats.MONTHS[f.month]:sub(1, 3):upper() .. " " .. f.year, M - px(4), px(106), 104, { face = "display" })
-    c:text("‹", W - M - px(118), px(104), 74, { align = "center" })
-    c:text("›", W - M - px(20), px(104), 74, { align = "center", tone = self.ago == 0 and 0xBB or nil })
-    c:hit(W - M - px(180), px(20), px(110), px(120), "step", 1)
-    c:hit(W - M - px(70), px(20), px(70) + M, px(120), "step", -1)
+    c:text(Stats.MONTHS[f.month]:sub(1, 3):upper() .. " " .. f.year, M - px(4), px(188), 104, { face = "display" })
+    c:text("‹", W - M - px(118), px(182), 74, { align = "center" })
+    c:text("›", W - M - px(20), px(182), 74, { align = "center", tone = self.ago == 0 and 0xBB or nil })
+    c:hit(W - M - px(180), px(112), px(110), px(110), "step", 1)
+    c:hit(W - M - px(70), px(112), px(70) + M, px(110), "step", -1)
     for i = 0, 6 do
-        c:text(NAMES[(firstDay() - 1 + i) % 7 + 1], M + (i + Valley.lean) * (W - 2 * M) / 7, px(172), 27, { align = "center", tone = 0x55 })
+        c:text(NAMES[(firstDay() - 1 + i) % 7 + 1], M + (i + Valley.lean) * (W - 2 * M) / 7, px(256), 27, { align = "center", tone = 0x55 })
     end
     self:list(c, f, day, o.H, c.H)
 end
@@ -99,7 +103,7 @@ function Month:list(c, f, day, y, bottom)
     local function row(icon, text, note) rows[#rows + 1] = { icon, text, note } end
     if day then
         for _, book in ipairs((f.read[day] or 0) > 0 and Stats.day(f.year, f.month, day) or {}) do
-            if book.seconds >= 60 then row("library", book.title, Stats.duration(book.seconds)) end
+            if book.seconds >= 60 then row("library", Shelves.short(book.title), Stats.duration(book.seconds)) end
         end
         if f.listened[day] >= 60 then row("headphones", "Listened on your phone", Stats.duration(f.listened[day])) end
         local goal = Prefs.get("daily_goal")
@@ -140,7 +144,8 @@ function Month:build(width, height)
         tapped = function(what, arg)
             if what == "day" then self.day = arg; self.window:refresh()
             elseif what == "step" then self:turn(-arg)
-            else self.window.stats = require("folyux_statspage").open(self.window.ui) end
+            elseif what == "stats" then self.window.stats = require("folyux_statspage").open(self.window.ui)
+            else self.window:headTapped(what, arg) end
         end }
 end
 

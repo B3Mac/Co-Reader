@@ -26,7 +26,7 @@ import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 PLUGINS = os.path.join(ROOT, "plugin")
-EXECUTABLE = {"coreader_player.sh", "coreader_abs.sh", "coreader_get.sh", "m4bcut-armhf", "ffmpeg-armhf", "pcmgain-armhf", "Immersive Reader.sh"}
+EXECUTABLE = {"coreader_player.sh", "coreader_abs.sh", "coreader_get.sh", "coreader_fetch.sh", "m4bcut-armhf", "ffmpeg-armhf", "pcmgain-armhf", "Immersive Reader.sh"}
 STORED = (".m4b", ".m4a", ".mp3", ".ogg", ".opus")
 
 

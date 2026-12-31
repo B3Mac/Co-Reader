@@ -47,7 +47,7 @@ end
 
 function Library:header(width)
     local px = UI.px
-    local title = self.author or self.series or self.text and ("“" .. self.text .. "”") or "Books"
+    local title = self.author or self.series or self.text and ("“" .. self.text .. "”") or "All books"
     local tools = HorizontalGroup:new{}
     local function tool(id, icon, callback)
         local area = UI.tapArea(id, UI.icon(icon, 24), px(52), px(48), callback, true)
@@ -64,13 +64,11 @@ function Library:header(width)
         self.window:refresh()
     end)
     local room = width - tools:getSize().w - px(10)
-    local left = UI.text(title, "bold", 26, room)
-    if self.author or self.series or self.text then
-        left = HorizontalGroup:new{ UI.text("‹ ", "serif", 26), UI.text(title, "bold", 26, room - px(24)) }
-        left = UI.Tap:new{ callback = function() self:back() end, left }
-        self.window.cells.back = left
-    end
-    return UI.between(width, left, tools)
+    -- one step back: out of an author, a series or a search, or to the bookcase
+    local left = UI.Tap:new{ callback = function() if not self:back() then self.window:open("home") end end,
+        HorizontalGroup:new{ align = "center", UI.icon("back", 24), UI.space(6), UI.text(title, "bold", 26, room - px(32)) } }
+    self.window.cells.back = left
+    return UI.column("left", UI.between(width, left, tools), UI.hills(width, 73))
 end
 
 -- "Read next" and "On hold" are only offered while they have a book.
