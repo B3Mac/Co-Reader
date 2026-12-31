@@ -254,6 +254,14 @@ function SECTIONS.wifi(self, add)
 end
 
 function SECTIONS.device(self, add)
+    local found, autostart = pcall(require, "coreader_autostart")
+    if found and autostart.available() then
+        add{ id = "autostart", text = "Open when the Kindle starts", note = "Exit still leads to the Kindle's own screens", words = "boot restart automatic amazon home",
+            on = onOff(autostart.on()), callback = function()
+                if not autostart.set(not autostart.on()) then UI.message("That could not be changed.") end
+                self:refresh()
+            end }
+    end
     local plugin = self.ui.autosuspend
     if plugin then
         local seconds = plugin.auto_suspend_timeout_seconds or 0

@@ -44,7 +44,8 @@ class PackageTest(unittest.TestCase):
                   "icons/play.svg", "icons/exit.svg"):
             self.assertIn(plugin + f, names)
         self.assertEqual(names[plugin + "coreader_player.sh"], 0o755)
-        self.assertFalse(any(n.startswith("co-reader/") for n in names))
+        self.assertEqual(sorted(n for n in names if n.startswith("co-reader/")),
+                         ["co-reader/autostart/" + n for n in ("immersive.conf", "setup.sh", "start.sh")])
 
     def test_library_tile(self):
         package.build(self.out)

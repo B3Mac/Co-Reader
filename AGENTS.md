@@ -161,7 +161,7 @@ The tile's script is `documents/Immersive Reader.sh`. KOReader loads plugins at 
 | `cut/m4bcut.c` | cuts a long M4B into parts as it is downloaded |
 | `plugin/immersive.koplugin/` | home, library, settings, panels. `folyux_*` is from Folyux, see `ORIGIN.md` |
 | `gain/pcmgain.c` | volume and equalizer; can only make sound quieter |
-| `launcher/` | the tile |
+| `launcher/` | the tile; `autostart/` opens the app when the Kindle starts (off until switched on: Settings, Device, or `setup.sh on`) |
 | `tools/`, `bin/` | timing files, cutting audio, the zip |
 
 Working on it: made for KOReader v2025.08, Lua 5.1 (LuaJIT). State shared between script and plugin

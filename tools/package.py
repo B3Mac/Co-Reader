@@ -9,6 +9,7 @@ Contents:
     koreader/plugins/coreader.koplugin/   the player, always
     koreader/plugins/immersive.koplugin/  the home screen and menus, always
     documents/Immersive Reader.sh                the tile in the Kindle's library, always
+    co-reader/autostart/                  opens the app when the Kindle starts, once switched on
     co-reader/bin/pcmgain-armhf           with --gain: the volume control
     co-reader/bin/ffmpeg-armhf            with --ffmpeg: the decoder
     co-reader/bin/m4bcut-armhf            with --cut: cuts long audiobooks as they are fetched
@@ -63,6 +64,8 @@ def build(out, ffmpeg=None, book_data=(), audio=(), gain=None, cut=None):
             path = os.path.join(folder, n)
             items.append((path, "koreader/plugins/" + os.path.relpath(path, PLUGINS)))
     items.append((os.path.join(ROOT, "LICENSE"), "koreader/plugins/coreader.koplugin/LICENSE"))
+    for n in ("start.sh", "setup.sh", "immersive.conf"):
+        items.append((os.path.join(ROOT, "launcher", "autostart", n), "co-reader/autostart/" + n))
     if gain:
         items.append((gain, "co-reader/bin/pcmgain-armhf"))
     if cut:
